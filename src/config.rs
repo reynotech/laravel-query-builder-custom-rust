@@ -195,8 +195,10 @@ pub struct Distinct {
     pub per_page: u64,
     /// The filter that reads the search text.
     pub default_filterer: FilterKind,
-    /// What the values are ordered by: `value`, the selected column.
+    /// What the values are ordered by. An empty one orders by [`Self::value_alias`].
     pub order_by: String,
+    /// The name the selected column goes by in the query (`distinct.value_alias`); `value` when empty.
+    pub value_alias: String,
 }
 
 impl Default for Distinct {
@@ -206,6 +208,7 @@ impl Default for Distinct {
             per_page: 50,
             default_filterer: FilterKind::String,
             order_by: "value".into(),
+            value_alias: "value".into(),
         }
     }
 }
@@ -297,7 +300,7 @@ impl Config {
     /// | `dates.{date,date_time,month}` | `..._DATE_FORMAT`, `..._DATETIME_FORMAT`, `..._MONTH_FORMAT` |
     /// | `dates.value.*` and `dates.filter.*` | `..._{DATE,DATETIME,MONTH}_VALUE_FORMAT` and `..._{DATE,DATETIME,MONTH}_FILTER_FORMAT` |
     /// | `app.timezone`, `dates.date_format_solo`, `dates.date_format` (legacy) | `..._TIMEZONE`, `..._APP_DATE_FORMAT_SOLO`, `..._APP_DATE_FORMAT` |
-    /// | `distinct.*` | `..._DISTINCT_{FIELD_KEY,FILTER_KEY,CURSOR_KEY,PER_PAGE,ORDER_BY}` |
+    /// | `distinct.*` | `..._DISTINCT_{FIELD_KEY,FILTER_KEY,CURSOR_KEY,PER_PAGE,ORDER_BY,VALUE_ALIAS}` |
     pub fn from_env(env: &laravel::config::Env) -> Self {
         const P: &str = "QUERY_BUILDER_CUSTOM_";
         let key = |name: &str| format!("{P}{name}");
@@ -372,6 +375,7 @@ impl Config {
             ("DISTINCT_FILTER_KEY", &mut distinct.request_keys.filter),
             ("DISTINCT_CURSOR_KEY", &mut distinct.request_keys.cursor),
             ("DISTINCT_ORDER_BY", &mut distinct.order_by),
+            ("DISTINCT_VALUE_ALIAS", &mut distinct.value_alias),
         ] {
             if let Some(value) = text(name) {
                 *slot = value;

@@ -539,6 +539,24 @@ async fn distinct_values_use_a_custom_filterer_and_the_pre_query() {
         .await
         .unwrap();
     assert_eq!(values(listed), [json!("active"), json!("paused")]);
+    // PHP splits the text on the comma first and, with an array, reads `[operator, value]`: `act,pau` and
+    // `in|active,paused` apply no filter there and return every value (checked against PHP 8.5). Here the comma
+    // belongs to the filter: `in|a, b` is a list (the parts are trimmed) and `act,pau` is plain text.
+    let spaced = DistinctValues::new(&d)
+        .select_paginate(
+            Client::query(),
+            &request("in|active, paused"),
+            "status",
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(values(spaced), [json!("active"), json!("paused")]);
+    let plain = DistinctValues::new(&d)
+        .select_paginate(Client::query(), &request("act,pau"), "status", None)
+        .await
+        .unwrap();
+    assert!(plain.data.is_empty());
     // `pre_query` narrows the values on the page endpoint too, so the null value is gone.
     let narrowed = DistinctValues::new(&d)
         .pre_query(|query| query.filter(Client::status.is_not_null()))
@@ -630,6 +648,63 @@ async fn the_dist_endpoint_validates_its_field_and_follows_the_configured_keys()
         .unwrap();
     assert_eq!(paged.data, [json!("active")]);
     assert!(paged.next_cursor.is_some());
+}
+
+#[laravel::test(app = common::app)]
+async fn distinct_values_follow_the_configured_value_alias() {
+    prepare().await;
+    let d = definition();
+    let request = RemoteSelectRequest {
+        search: String::new(),
+        page: 1,
+    };
+    let labels = |page: RemoteSelectPage| -> Vec<Value> {
+        page.data.into_iter().map(|option| option.label).collect()
+    };
+    // The alias renames the selected column; an empty `order_by` orders by it, as in PHP.
+    let mut config = Config::default();
+    config.distinct.value_alias = "picked".into();
+    config.distinct.order_by = String::new();
+    let aliased = DistinctValues::new(&d).config(config.clone());
+    let page = aliased
+        .select_paginate(Client::query(), &request, "status", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        labels(page),
+        [
+            json!(null),
+            json!("active"),
+            json!("archived"),
+            json!("paused")
+        ]
+    );
+    // The cursor cannot order by a column with NULLs, so the cursor endpoint skips them.
+    let cursor = DistinctValues::new(&d)
+        .config(config.clone())
+        .pre_query(|query| query.filter(Client::status.is_not_null()))
+        .paginate(Client::query(), &json!({"_dist": "status"}), Some(2))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cursor.data, [json!("active"), json!("archived")]);
+    // `order_by` may name the alias itself.
+    config.distinct.order_by = "picked".into();
+    let page = DistinctValues::new(&d)
+        .config(config)
+        .select_paginate(Client::query(), &request, "status", None)
+        .await
+        .unwrap();
+    assert_eq!(labels(page).len(), 4);
+    // An empty alias goes back to `value`.
+    let mut config = Config::default();
+    config.distinct.value_alias = String::new();
+    let page = DistinctValues::new(&d)
+        .config(config)
+        .select_paginate(Client::query(), &request, "status", None)
+        .await
+        .unwrap();
+    assert_eq!(labels(page).len(), 4);
 }
 
 #[laravel::test(app = common::app)]

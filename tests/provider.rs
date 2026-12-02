@@ -47,6 +47,7 @@ fn the_environment_sets_the_defaults() {
         ("QUERY_BUILDER_CUSTOM_APP_DATE_FORMAT_SOLO", "j/n/Y"),
         ("QUERY_BUILDER_CUSTOM_DISTINCT_PER_PAGE", "25"),
         ("QUERY_BUILDER_CUSTOM_DISTINCT_CURSOR_KEY", "_cursor"),
+        ("QUERY_BUILDER_CUSTOM_DISTINCT_VALUE_ALIAS", "picked"),
     ]);
     let config = app.config().section::<Config>().clone();
     assert_eq!(config.filters.delimiter, "::");
@@ -63,6 +64,7 @@ fn the_environment_sets_the_defaults() {
     assert_eq!(config.dates.date_format_solo.as_deref(), Some("j/n/Y"));
     assert_eq!(config.distinct.per_page, 25);
     assert_eq!(config.distinct.request_keys.cursor, "_cursor");
+    assert_eq!(config.distinct.value_alias, "picked");
     // What the environment leaves out keeps its default.
     assert_eq!(config.filters.defaults.string, "con");
     assert_eq!(config.distinct.request_keys.field, "_dist");

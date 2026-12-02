@@ -6,17 +6,12 @@ use crate::{
     remote_select::{RemoteOption, RemoteSelectPage, RemoteSelectRequest},
 };
 use laravel::{
-    db::{Builder, FromRow, col},
+    db::{Builder, col},
     model::Model,
 };
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;
-
-#[derive(FromRow)]
-struct Row {
-    value: Option<String>,
-}
 
 fn text(value: Option<String>) -> Value {
     value.map_or(Value::Null, Value::String)
@@ -87,18 +82,27 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
             .ok_or_else(|| Error::argument("Invalid distinct field."))
     }
 
+    /// `distinct.value_alias`, or `value` when it is empty.
+    fn value_alias(&self) -> &str {
+        match self.config.distinct.value_alias.as_str() {
+            "" => "value",
+            alias => alias,
+        }
+    }
+
     fn values(&self, query: Builder<M>, internal: &str, search: &str) -> Result<Builder> {
         let query = match &self.pre_query {
             Some(pre_query) => pre_query(query),
             None => query,
         };
+        let alias = self.value_alias();
         let order_by = match self.config.distinct.order_by.as_str() {
-            "" => "value",
+            "" => alias,
             order_by => order_by,
         };
         let query = query
             .select_column(col(internal))
-            .select([col(internal).alias("value")])
+            .select([col(internal).alias(alias)])
             .distinct()
             .unordered()
             .order_by(col(order_by).asc());
@@ -131,7 +135,7 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
         let internal = self.internal(field)?;
         let values = self.values(query, &internal, &request.search)?;
         let page = values
-            .paginate::<Row>(per_page.unwrap_or(self.config.distinct.per_page).max(1))
+            .paginate::<Option<String>>(per_page.unwrap_or(self.config.distinct.per_page).max(1))
             .page(request.page)
             .await
             .map_err(Error::from_framework)?;
@@ -140,8 +144,8 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
                 .items()
                 .iter()
                 .map(|row| RemoteOption {
-                    label: text(row.value.clone()),
-                    value: text(row.value.clone()),
+                    label: text(row.clone()),
+                    value: text(row.clone()),
                 })
                 .collect(),
             current_page: page.current_page(),
@@ -182,17 +186,15 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
         let internal = self.internal(&field)?;
         let values = self.values(query, &internal, search)?;
         let page = values
-            .cursor_paginate::<Row>(per_page.unwrap_or(self.config.distinct.per_page).max(1))
+            .cursor_paginate::<Option<String>>(
+                per_page.unwrap_or(self.config.distinct.per_page).max(1),
+            )
             .cursor_name(&keys.cursor)
             .cursor(cursor)
             .await
             .map_err(Error::from_framework)?;
         Ok(Some(DistinctCursorPage {
-            data: page
-                .items()
-                .iter()
-                .map(|row| text(row.value.clone()))
-                .collect(),
+            data: page.items().iter().map(|row| text(row.clone())).collect(),
             next_cursor: page.next_cursor(),
             prev_cursor: page.previous_cursor(),
         }))

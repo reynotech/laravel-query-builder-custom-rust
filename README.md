@@ -184,7 +184,7 @@ reported by the application at startup). Operator aliases and addons have no var
 | `dates.{date,date_time,month}` | `DATE_FORMAT`, `DATETIME_FORMAT`, `MONTH_FORMAT` |
 | `dates.value.*`, `dates.filter.*` | `{DATE,DATETIME,MONTH}_VALUE_FORMAT`, `{DATE,DATETIME,MONTH}_FILTER_FORMAT` |
 | `app.timezone`, `dates.date_format_solo`, `dates.date_format` (legacy) | `TIMEZONE`, `APP_DATE_FORMAT_SOLO`, `APP_DATE_FORMAT` |
-| `distinct.*` | `DISTINCT_{FIELD_KEY,FILTER_KEY,CURSOR_KEY,PER_PAGE,ORDER_BY}` |
+| `distinct.*` | `DISTINCT_{FIELD_KEY,FILTER_KEY,CURSOR_KEY,PER_PAGE,ORDER_BY,VALUE_ALIAS}` |
 
 ### Without the provider
 
@@ -433,11 +433,15 @@ status.
 - **Wildcards are literal.** `%`, `_` and `\` in string filter values match only themselves. The PHP filters pass them to
   `LIKE`.
 - **Number filters are strict.** A value that is not a number is a 400 (PHP lets MySQL coerce it), and numbers are bound
-  as numbers. The `filters.json_casts` setting (`CAST(... AS DECIMAL(20, 6))`) is not ported: the query builder reads a
-  JSON path as text, and MySQL compares text with a bound number as a number, in double precision.
+  as numbers. The `filters.json_casts` setting (`CAST(... AS CHAR)` and `CAST(... AS DECIMAL(20, 6))`) is not ported: the
+  typed query builder has no `CAST`, and `db::raw!` takes SQL fixed at compile time, so a configurable cast type cannot be
+  written. The query builder reads a JSON path as text, and MySQL compares text with a bound number as a number, in double
+  precision.
 - **Every malformed request is a 400.** `InvalidArgumentException` is a 500 in PHP.
-- **Distinct values** are read as text; the value alias is always `value`. The `_fdist` text is passed whole to the
-  filterer, so `in|a,b` is a list (PHP splits it on the comma first).
+- **Distinct values** are read as text. The `_fdist` text is passed whole to the filterer, so `in|a,b` is a list.
+  PHP splits it on `distinct.filter_separator` first and then reads the array as `[operator, value]`, which makes it
+  apply no filter at all (checked against PHP 8.5: `act,pau`, `in|active,paused` and `bw|a,p` all return every value).
+  `distinct.filter_separator` is not ported.
 - **Definitions are built, not declared as arrays.** `Field` and `QueryDefinition` replace the `queryFilters()` and
   `queryAddons()` arrays. The `queryDefinition()` array form is not ported.
 - **The adapter reads the query string only** (no request body), and a spatie configuration with no filter parameter
