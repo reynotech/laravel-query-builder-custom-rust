@@ -1,7 +1,7 @@
 //! Select-friendly payloads out of models: the `Selectable` trait and `SelectableCollection`.
 
+use crate::Result;
 use laravel::{db::Builder, model::Model};
-use query_builder_filters::{Error, Result};
 use serde::Serialize;
 use serde_json::{Map, Value};
 use std::future::Future;
@@ -62,7 +62,7 @@ pub struct SelectPage {
 /// `Model::query()->toSelectPaginate($perPage)` for an explicit page.
 ///
 /// # Errors
-/// [`Error::InvalidArgument`] for a zero page size, or the database error.
+/// [`crate::Error::InvalidArgument`] for a zero page size, or the database error.
 pub async fn to_select_paginate<M: Model + Selectable>(
     query: Builder<M>,
     per_page: u64,
@@ -73,7 +73,7 @@ pub async fn to_select_paginate<M: Model + Selectable>(
         .paginate(per_page)
         .page(page.max(1))
         .await
-        .map_err(Error::from_framework)?;
+        .map_err(crate::Error::from_framework)?;
     Ok(SelectPage {
         data: to_select(paginator.items(), None),
         has_more: paginator.has_more_pages(),
@@ -109,21 +109,21 @@ pub trait SelectableQuery<M: Model + Selectable>: Sized {
 impl<M: Model + Selectable> SelectableQuery<M> for Builder<M> {
     async fn to_select(self, kind: Option<&str>) -> Result<Vec<Value>> {
         Ok(to_select(
-            &self.get().await.map_err(Error::from_framework)?,
+            &self.get().await.map_err(crate::Error::from_framework)?,
             kind,
         ))
     }
 
     async fn to_select_single(self, kind: Option<&str>) -> Result<Vec<Value>> {
         Ok(to_select_single(
-            &self.get().await.map_err(Error::from_framework)?,
+            &self.get().await.map_err(crate::Error::from_framework)?,
             kind,
         ))
     }
 
     async fn to_data_content(self) -> Result<Map<String, Value>> {
         Ok(to_data_content(
-            &self.get().await.map_err(Error::from_framework)?,
+            &self.get().await.map_err(crate::Error::from_framework)?,
         ))
     }
 

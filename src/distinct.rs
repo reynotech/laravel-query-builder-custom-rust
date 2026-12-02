@@ -1,14 +1,14 @@
 //! Distinct values of an allowed filter, for selects and filter dropdowns.
 
 use crate::{
-    DistinctConfig,
+    AdvancedFilter, Config, Error, Result,
+    query_definition::QueryDefinition,
     remote_select::{RemoteOption, RemoteSelectPage, RemoteSelectRequest},
 };
 use laravel::{
     db::{Builder, FromRow, col},
     model::Model,
 };
-use query_builder_filters::{AdvancedFilter, Config, Error, QueryDefinition, Result};
 use serde::Serialize;
 use serde_json::Value;
 use std::sync::Arc;
@@ -44,7 +44,6 @@ pub struct DistinctValues<'a, M> {
     pre_query: Option<PreQuery<M>>,
     filterer: Option<AdvancedFilter>,
     config: Arc<Config>,
-    settings: Arc<DistinctConfig>,
 }
 
 impl<'a, M: Model + 'static> DistinctValues<'a, M> {
@@ -55,19 +54,12 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
             pre_query: None,
             filterer: None,
             config: Arc::new(Config::default()),
-            settings: Arc::new(DistinctConfig::default()),
         }
     }
 
-    /// Use this configuration for the filter that reads the search text.
+    /// Use these settings.
     pub fn config(mut self, config: impl Into<Arc<Config>>) -> Self {
         self.config = config.into();
-        self
-    }
-
-    /// Use these settings for the request keys, the page size and the order.
-    pub fn settings(mut self, settings: impl Into<Arc<DistinctConfig>>) -> Self {
-        self.settings = settings.into();
         self
     }
 
@@ -100,7 +92,7 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
             Some(pre_query) => pre_query(query),
             None => query,
         };
-        let order_by = match self.settings.order_by.as_str() {
+        let order_by = match self.config.distinct.order_by.as_str() {
             "" => "value",
             order_by => order_by,
         };
@@ -116,7 +108,7 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
         let filterer = self
             .filterer
             .clone()
-            .unwrap_or_else(|| self.settings.default_filterer.filter());
+            .unwrap_or_else(|| self.config.distinct.default_filterer.filter());
         filterer.config(Arc::clone(&self.config)).apply(
             query,
             &Value::String(search.into()),
@@ -139,7 +131,7 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
         let internal = self.internal(field)?;
         let values = self.values(query, &internal, &request.search)?;
         let page = values
-            .paginate::<Row>(per_page.unwrap_or(self.settings.per_page).max(1))
+            .paginate::<Row>(per_page.unwrap_or(self.config.distinct.per_page).max(1))
             .page(request.page)
             .await
             .map_err(Error::from_framework)?;
@@ -172,7 +164,7 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
         request: &Value,
         per_page: Option<u64>,
     ) -> Result<Option<DistinctCursorPage>> {
-        let keys = &self.settings.request_keys;
+        let keys = &self.config.distinct.request_keys;
         let field = match request.get(&keys.field) {
             None | Some(Value::Null) => return Ok(None),
             Some(Value::String(field)) if field.is_empty() => return Ok(None),
@@ -190,7 +182,7 @@ impl<'a, M: Model + 'static> DistinctValues<'a, M> {
         let internal = self.internal(&field)?;
         let values = self.values(query, &internal, search)?;
         let page = values
-            .cursor_paginate::<Row>(per_page.unwrap_or(self.settings.per_page).max(1))
+            .cursor_paginate::<Row>(per_page.unwrap_or(self.config.distinct.per_page).max(1))
             .cursor_name(&keys.cursor)
             .cursor(cursor)
             .await

@@ -429,7 +429,7 @@ fn is_numeric(value: &Value) -> bool {
 }
 
 /// A `like` pattern in which `%`, `_` and `\` in the text match only themselves.
-pub fn like_pattern(text: &str, prefix: &str, suffix: &str) -> String {
+pub(crate) fn like_pattern(text: &str, prefix: &str, suffix: &str) -> String {
     let mut pattern = String::from(prefix);
     for character in text.chars() {
         if matches!(character, '\\' | '%' | '_') {

@@ -1,16 +1,19 @@
-[workspace]
-members = ["crates/filters", "crates/select"]
-
-[workspace.package]
+[package]
+name = "reynotech-laravel-query-builder-custom"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
+description = "Advanced string, number, date and select filters, boolean expressions and select helpers on top of spatie-laravel-query-builder (port of reynotech/laravel-query-builder-custom)"
 authors = ["ReynoTECH"]
 repository = "https://github.com/reynotech/laravel-query-builder-custom-rust"
 publish = false
+readme = "README.md"
 
-[workspace.dependencies]
+[lib]
+name = "query_builder_custom"
+
+[dependencies]
 # spatie-laravel-query-builder 0.1.0 requires exactly laravel-rust 0.1.0.
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
 spatie-laravel-query-builder = "0.1.0"
@@ -20,38 +23,10 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 base64 = "0.22"
 php-dates = "0.2.0"
-reynotech-laravel-query-builder-custom-filters = { path = "crates/filters", version = "0.1.0" }
-reynotech-laravel-query-builder-custom-select = { path = "crates/select", version = "0.1.0" }
-
-[workspace.lints.rust]
-unsafe_code = "forbid"
-
-[package]
-name = "reynotech-laravel-query-builder-custom"
-description = "Advanced string, number, date and select filters, boolean expressions and select helpers on top of spatie-laravel-query-builder (port of reynotech/laravel-query-builder-custom)"
-readme = "README.md"
-version.workspace = true
-edition.workspace = true
-rust-version.workspace = true
-license.workspace = true
-authors.workspace = true
-repository.workspace = true
-publish.workspace = true
-
-[lib]
-name = "query_builder_custom"
-
-[dependencies]
-reynotech-laravel-query-builder-custom-filters.workspace = true
-reynotech-laravel-query-builder-custom-select.workspace = true
-laravel.workspace = true
-spatie-laravel-package-tools.workspace = true
 
 [dev-dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-mysql"] }
-spatie-laravel-query-builder.workspace = true
-serde_json.workspace = true
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
-[lints]
-workspace = true
+[lints.rust]
+unsafe_code = "forbid"

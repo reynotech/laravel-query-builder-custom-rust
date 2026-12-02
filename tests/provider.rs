@@ -1,7 +1,7 @@
-//! The package registers its `Config` and `DistinctConfig` sections with spatie-laravel-package-tools.
+//! The package registers its `Config` with spatie-laravel-package-tools.
 
 use laravel::testing::prelude::*;
-use query_builder_custom::{Config, DistinctConfig, service_provider};
+use query_builder_custom::{Config, service_provider};
 
 fn app(vars: &[(&str, &str)]) -> Application {
     let mut builder = Application::configure()
@@ -24,10 +24,7 @@ fn the_defaults_match_the_php_package() {
     assert_eq!(config.filters.defaults.string, "con");
     assert!(!config.filters.spatie_v2.enabled);
     assert_eq!(config.filters.boolean_expressions.max_depth, 4);
-    assert_eq!(
-        app.config().section::<DistinctConfig>().request_keys.field,
-        "_dist"
-    );
+    assert_eq!(config.distinct.request_keys.field, "_dist");
     assert_eq!(config.app.timezone, "UTC");
     assert_eq!(config.dates.date, None);
     assert!(config.has_query_definition.addons.contains_key("dates"));
@@ -64,12 +61,11 @@ fn the_environment_sets_the_defaults() {
     assert_eq!(config.dates.date.as_deref(), Some("m/d/Y"));
     assert_eq!(config.dates.filter.date.as_deref(), Some("Y-m-d"));
     assert_eq!(config.dates.date_format_solo.as_deref(), Some("j/n/Y"));
-    let distinct = app.config().section::<DistinctConfig>().clone();
-    assert_eq!(distinct.per_page, 25);
-    assert_eq!(distinct.request_keys.cursor, "_cursor");
+    assert_eq!(config.distinct.per_page, 25);
+    assert_eq!(config.distinct.request_keys.cursor, "_cursor");
     // What the environment leaves out keeps its default.
     assert_eq!(config.filters.defaults.string, "con");
-    assert_eq!(distinct.request_keys.field, "_dist");
+    assert_eq!(config.distinct.request_keys.field, "_dist");
 }
 
 #[test]
@@ -101,18 +97,4 @@ fn with_separator() -> Application {
 #[laravel::test(app = with_separator)]
 async fn from_app_reads_the_registered_section() {
     assert_eq!(Config::from_app().filters.separator, ";");
-}
-
-#[test]
-fn the_distinct_section_is_overridden_on_its_own() {
-    let app = Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_env("QUERY_BUILDER_CUSTOM_DISTINCT_PER_PAGE", "25")
-        .with_providers(|providers| {
-            providers.add(service_provider());
-        })
-        .with_config(|config, _| config.section_mut::<DistinctConfig>().per_page = 10)
-        .create();
-    assert_eq!(app.config().section::<DistinctConfig>().per_page, 10);
-    assert_eq!(app.config().section::<Config>().filters.delimiter, "|");
 }

@@ -27,11 +27,11 @@ pub enum Error {
 }
 
 impl Error {
-    pub fn value(reason: impl Into<String>) -> Self {
+    pub(crate) fn value(reason: impl Into<String>) -> Self {
         Self::InvalidFilterValue(reason.into())
     }
 
-    pub fn argument(reason: impl Into<String>) -> Self {
+    pub(crate) fn argument(reason: impl Into<String>) -> Self {
         Self::InvalidArgument(reason.into())
     }
 
