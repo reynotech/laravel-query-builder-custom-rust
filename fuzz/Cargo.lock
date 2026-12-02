@@ -2519,9 +2519,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "php-dates"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b637a0b1b4f9c3e89853cee780222147d2db638d02e3fa065f5093fbfe39fe7c"
+checksum = "07d75e3aa9a77011aab86727ad7a8f0143cb5890e43173ca22eb1ab1b32d5fc9"
 dependencies = [
  "jiff 1.0.3",
  "serde",
@@ -2768,7 +2768,7 @@ dependencies = [
 
 [[package]]
 name = "reynotech-laravel-query-builder-custom"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "laravel-rust",

@@ -1600,13 +1600,14 @@ dependencies = [
 
 [[package]]
 name = "laravel-casts"
-version = "0.1.0"
+version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e26ccf807fe7aa60ab681e492cf0e6033f9df05cfb06ddcae2976c765f77bb04"
+checksum = "ab691180e3fd35b70eabffcc59ed666024d4a6d6f6dc32c3ab36ba6976e952ca"
 dependencies = [
  "laravel-rust",
  "php-dates",
  "serde",
+ "thiserror",
 ]
 
 [[package]]
@@ -2181,9 +2182,9 @@ dependencies = [
 
 [[package]]
 name = "laravel-schemaless-attributes"
-version = "0.1.0"
+version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "41bc1c611408ef4546d9ccfeea35638e8ad3b025981b3cf5440b54b050a7c14a"
+checksum = "41611335418850033de1442563758f190529d559237a3a0547245c8c0bce931e"
 dependencies = [
  "indexmap",
  "laravel-rust",
@@ -2515,9 +2516,9 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 
 [[package]]
 name = "php-dates"
-version = "0.2.0"
+version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b637a0b1b4f9c3e89853cee780222147d2db638d02e3fa065f5093fbfe39fe7c"
+checksum = "07d75e3aa9a77011aab86727ad7a8f0143cb5890e43173ca22eb1ab1b32d5fc9"
 dependencies = [
  "jiff 1.0.3",
  "serde",
@@ -2753,7 +2754,7 @@ dependencies = [
 
 [[package]]
 name = "reynotech-laravel-query-builder-custom"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "laravel-casts",

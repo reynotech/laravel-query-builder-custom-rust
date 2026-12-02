@@ -1,6 +1,6 @@
 [package]
 name = "reynotech-laravel-query-builder-custom"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -44,7 +44,7 @@ thiserror = "2"
 base64 = "0.22"
 php-dates = "0.2.0"
 laravel-casts = { version = "0.1", optional = true }
-laravel-schemaless-attributes = { version = "0.1", optional = true }
+laravel-schemaless-attributes = { version = "0.2", optional = true }
 
 [dev-dependencies]
 # MySQL for the integration suite (needs a server), SQLite in memory for the tests that need none.

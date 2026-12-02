@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 Hardening release. Several requests that answered 200 now answer 400, and the public API changes: see "Breaking" before
 upgrading.
