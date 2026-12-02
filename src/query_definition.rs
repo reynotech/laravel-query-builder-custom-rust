@@ -157,7 +157,10 @@ impl<M: 'static> Field<M> {
             FieldFilter::Default => AdvancedFilter::string()
                 .config(Arc::clone(config))
                 .allowed_as(&self.name, internal),
-            FieldFilter::Advanced(filter) => filter.allowed_as(&self.name, internal),
+            FieldFilter::Advanced(filter) => filter
+                .clone()
+                .config(Arc::clone(config))
+                .allowed_as(&self.name, internal),
             FieldFilter::Callback(callback) => {
                 let callback = Arc::clone(callback);
                 AllowedFilter::callback(&self.name, move |query, value| callback(query, value))
@@ -284,6 +287,11 @@ impl<M: 'static> QueryDefinition<M> {
     /// `$table()`: the table name.
     pub fn table(&self) -> &str {
         &self.table
+    }
+
+    /// The settings of this definition.
+    pub fn settings(&self) -> &Arc<Config> {
+        &self.config
     }
 
     /// The addons of the config (`dates` by default) and then the definition's own.

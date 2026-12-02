@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- Fix: a `Field` with an advanced filter (`Field::new(..).filter(AdvancedFilter::..)`) now receives the
+  `QueryDefinition`'s config. Before, it used the default config, so with the `spatie-v2` adapter
+  `filter[total|gte]=500` answered 400.
+- Fix: `DistinctValues::new(&definition)` now starts from the definition's config (`value_alias`,
+  `order_by`, `default_filterer`) instead of `Config::default()`. `.config(..)` still overrides it.
+- Add: `QueryDefinition::settings()`, the definition's config.
+
 ## 0.1.0
 
 First release: a Rust port of [`reynotech/laravel-query-builder-custom`](https://github.com/reynotech/laravel-query-builder-custom)

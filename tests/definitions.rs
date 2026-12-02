@@ -90,6 +90,49 @@ async fn a_definition_builds_filters_and_sorts() {
 }
 
 #[laravel::test(app = common::app)]
+async fn advanced_field_filters_read_the_definition_config() {
+    prepare().await;
+    let d = QueryDefinition::<Client>::new("clients")
+        .config(config_with(|c| {
+            c.filters
+                .operator_aliases
+                .insert("minimum".into(), "gte".into());
+        }))
+        .field(Field::new("id").filter(AdvancedFilter::number()));
+    assert_eq!(
+        run(&d, "", "filter[id]=minimum|3").await,
+        run(&d, "", "filter[id]=gte|3").await
+    );
+}
+
+#[laravel::test(app = common::app)]
+async fn distinct_values_inherit_the_definition_config() {
+    prepare().await;
+    let d = QueryDefinition::<Client>::new("clients")
+        .config(config_with(|c| {
+            c.distinct.default_filterer = query_builder_custom::FilterKind::Select;
+        }))
+        .field(Field::new("status").filter(AdvancedFilter::select()));
+    let request = RemoteSelectRequest {
+        search: "act".into(),
+        page: 1,
+    };
+    // The select filterer from the definition's config compares for equality: `act` finds nothing.
+    let inherited = DistinctValues::new(&d)
+        .select_paginate(Client::query(), &request, "status", None)
+        .await
+        .unwrap();
+    assert!(inherited.data.is_empty());
+    // An explicit config overrides the definition's: the default string filter finds `active`.
+    let overridden = DistinctValues::new(&d)
+        .config(Config::default())
+        .select_paginate(Client::query(), &request, "status", None)
+        .await
+        .unwrap();
+    assert_eq!(overridden.data.len(), 1);
+}
+
+#[laravel::test(app = common::app)]
 async fn fields_without_a_sort_are_not_sortable_and_unknown_filters_are_rejected() {
     prepare().await;
     let d = definition();

@@ -42,17 +42,17 @@ pub struct DistinctValues<'a, M> {
 }
 
 impl<'a, M: Model + 'static> DistinctValues<'a, M> {
-    /// Values of the fields of `definition`, with the default settings.
+    /// Values of the fields of `definition`, with the settings of the definition.
     pub fn new(definition: &'a QueryDefinition<M>) -> Self {
         Self {
             definition,
             pre_query: None,
             filterer: None,
-            config: Arc::new(Config::default()),
+            config: Arc::clone(definition.settings()),
         }
     }
 
-    /// Use these settings.
+    /// Use these settings instead of the definition's.
     pub fn config(mut self, config: impl Into<Arc<Config>>) -> Self {
         self.config = config.into();
         self
