@@ -19,7 +19,7 @@ Tests: 60 integration tests in the main crate (62 with the features `casts` and 
 - **One crate, by decision.** A split into `filters`, `select` and a facade was built and reverted: `select` needs the
   filters' `Error`, `AdvancedFilter` and `QueryDefinition`, so it could not be used alone, and the split exposed internals.
   The date engine is the separate `php-dates` crate.
-- **Not published and no GitHub repository yet.** The crate has `publish = false`.
+- **Published** as `reynotech-laravel-query-builder-custom` 0.1.0 on crates.io, repository `reynotech/laravel-query-builder-custom-rust`.
 
 ## Port status
 

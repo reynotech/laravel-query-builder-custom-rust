@@ -7,13 +7,23 @@ license = "MIT"
 description = "Advanced string, number, date and select filters, boolean expressions and select helpers on top of spatie-laravel-query-builder (port of reynotech/laravel-query-builder-custom)"
 authors = ["ReynoTECH"]
 repository = "https://github.com/reynotech/laravel-query-builder-custom-rust"
-publish = false
+keywords = ["laravel", "query-builder", "filters", "spatie", "eloquent"]
+categories = ["database", "web-programming"]
 readme = "README.md"
 
 [lib]
 name = "query_builder_custom"
 
+[package.metadata.docs.rs]
+# The framework needs a database driver to compile; docs.rs uses MySQL.
+features = ["mysql", "casts", "schemaless"]
+
 [features]
+# laravel-rust does not compile without a driver: the application enables the one it uses, here or on its own
+# `laravel` dependency.
+mysql = ["laravel/database-mysql"]
+postgres = ["laravel/database-postgres"]
+sqlite = ["laravel/database-sqlite"]
 # `query_builder_custom::casts`: the `laravel-casts` crate, configured by the same `dates` settings.
 casts = ["dep:laravel-casts"]
 # `query_builder_custom::schemaless`: the `laravel-schemaless-attributes` crate with its Laravel integration.

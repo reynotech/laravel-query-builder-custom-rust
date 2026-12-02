@@ -25,7 +25,7 @@ and no `whereRaw`: column names are quoted by the query builder, values are boun
 
 ```toml
 [dependencies]
-reynotech-laravel-query-builder-custom = { git = "https://github.com/reynotech/laravel-query-builder-custom-rust" }
+reynotech-laravel-query-builder-custom = "0.1"
 spatie-laravel-query-builder = "0.1.0"
 laravel = { package = "laravel-rust", version = "=0.1.0", features = ["database-mysql"] }
 ```
@@ -46,7 +46,7 @@ The sister crates are re-exported, so one dependency brings what the PHP package
 | `schemaless` | [`laravel-schemaless-attributes`](https://crates.io/crates/laravel-schemaless-attributes) as `query_builder_custom::schemaless` | `Schemaless`, a JSON column read and written with dot paths. |
 
 ```toml
-reynotech-laravel-query-builder-custom = { git = "...", features = ["casts", "schemaless"] }
+reynotech-laravel-query-builder-custom = { version = "0.1", features = ["casts", "schemaless"] }
 ```
 
 The date engine, [`php-dates`](https://crates.io/crates/php-dates), is always a dependency.
