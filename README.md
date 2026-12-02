@@ -51,54 +51,6 @@ reynotech-laravel-query-builder-custom = { git = "...", features = ["casts", "sc
 
 The date engine, [`php-dates`](https://crates.io/crates/php-dates), is always a dependency.
 
-### Fields that know their type
-
-`Field::column(Model::column)` reads the type of the column from the model and picks the filter, so a definition does
-not repeat what the model already says:
-
-| Column type | Filter |
-|---|---|
-| `String` | text |
-| `i8` to `i64`, `u8` to `u64`, `f32`, `f64` | number |
-| `Date`, `DateCast` | whole days |
-| `DateTime`, `Timestamp`, `DateTimeCast` | date and time |
-| `Option<T>` | as `T` |
-| any other type | not accepted: use `Field::new(name).filter(..)` |
-
-A cast with its own pattern (`DateCast<MonthYear>`, or one made with `date_format!`) reads the filter value in that
-pattern, so the client sends the date the way the API shows it. A value that is not a date in the filter format filters
-nothing, as in PHP. Without the `casts` feature the cast types are not known and `DateCast` is not accepted.
-
-```rust
-#[model]
-pub struct Invoice { pub id: i64, pub issued_at: DateCast, pub paid_at: Option<DateTimeCast>, pub quantity: i64 }
-
-QueryDefinition::<Invoice>::new("invoices")
-    .field(Field::column(Invoice::issued_at).sortable())   // filter[issued_at]=gte|01/03/2026
-    .field(Field::column(Invoice::paid_at))                // filter[paid_at]=10/02/2026 08:00 am
-    .field(Field::column(Invoice::quantity));              // filter[quantity]=gte|12
-```
-
-With the `schemaless` feature, a `Schemaless` JSON column takes filters on the keys you allow, in dot notation:
-
-```rust
-#[model]
-pub struct User { pub id: i64, pub name: String, pub data: Option<Schemaless> }
-
-QueryDefinition::<User>::new("users")
-    .field(Field::simple("name"))
-    .fields(
-        Field::schemaless(User::data)
-            .path("department")                                  // filter[data.department]=sales
-            .path("address.city")                                // filter[data.address.city]=bw|Rey
-            .path_with("address.zip", AdvancedFilter::number())  // filter[data.address.zip]=gte|88500
-            .sortable_path("age"),                               // sort=data.age
-    );
-```
-
-Only the keys you list are filterable, as with every field: `filter[data.secret]` is a 400. A key is a JSON path
-(`data.address.city` is `data->address->city`), so the same operators work as on any column.
-
 ## Quick start
 
 ```rust

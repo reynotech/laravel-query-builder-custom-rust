@@ -160,44 +160,6 @@ async fn create_and_seed() {
             ('100% Real', 'real_1', NULL, NULL)",
     )
     .await;
-    run(
-        CONNECTION,
-        "CREATE TABLE invoices (
-            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-            issued_at DATE NOT NULL,
-            due DATE NULL,
-            paid_at DATETIME NULL,
-            quantity INT NOT NULL
-        )",
-    )
-    .await;
-    run(
-        CONNECTION,
-        "INSERT INTO invoices (issued_at, due, paid_at, quantity) VALUES
-            ('2026-02-10', '2026-02-20', '2026-02-10 08:00:00', 5),
-            ('2026-02-12', '2026-03-01', '2026-02-12 10:00:00', 20),
-            ('2026-03-01', NULL, NULL, 7),
-            ('2026-03-05', '2026-03-10', '2026-03-05 09:30:00', 12)",
-    )
-    .await;
-    run(
-        CONNECTION,
-        "CREATE TABLE docs (
-            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-            name VARCHAR(255) NOT NULL,
-            data JSON NULL
-        )",
-    )
-    .await;
-    run(
-        CONNECTION,
-        r#"INSERT INTO docs (name, data) VALUES
-            ('Ana', '{"department":"sales","address":{"city":"Reynosa","zip":88700},"age":31}'),
-            ('Beto', '{"department":"support","address":{"city":"Matamoros","zip":87300},"age":45}'),
-            ('Carla', '{"department":"sales","address":{"city":"Reynosa","zip":88500},"age":28}'),
-            ('Dani', NULL)"#,
-    )
-    .await;
     // Four rows read by most tests (ids 1-4), then rows for the literal-wildcard, date-time and
     // status tests (ids 5+).
     run(
