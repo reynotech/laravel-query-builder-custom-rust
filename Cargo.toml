@@ -13,6 +13,12 @@ readme = "README.md"
 [lib]
 name = "query_builder_custom"
 
+[features]
+# `query_builder_custom::casts`: the `laravel-casts` crate, configured by the same `dates` settings.
+casts = ["dep:laravel-casts"]
+# `query_builder_custom::schemaless`: the `laravel-schemaless-attributes` crate with its Laravel integration.
+schemaless = ["dep:laravel-schemaless-attributes", "laravel-schemaless-attributes/laravel"]
+
 [dependencies]
 # spatie-laravel-query-builder 0.1.0 requires exactly laravel-rust 0.1.0.
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
@@ -23,6 +29,8 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 base64 = "0.22"
 php-dates = "0.2.0"
+laravel-casts = { version = "0.1", optional = true }
+laravel-schemaless-attributes = { version = "0.1", optional = true }
 
 [dev-dependencies]
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-mysql"] }

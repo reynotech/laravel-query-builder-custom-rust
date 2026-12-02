@@ -36,6 +36,21 @@ The package does not pick a database driver. Your application chooses it on its 
 use query_builder_custom::{AdvancedFilter, Config};
 ```
 
+### Optional features
+
+The sister crates are re-exported, so one dependency brings what the PHP package has in one:
+
+| Feature | Re-exports | What it adds |
+|---|---|---|
+| `casts` | [`laravel-casts`](https://crates.io/crates/laravel-casts) as `query_builder_custom::casts` | `DateCast`, `DateTimeCast`. The service provider configures them from the `dates` section of `Config` at boot, so the casts and the date filters share one set of formats. |
+| `schemaless` | [`laravel-schemaless-attributes`](https://crates.io/crates/laravel-schemaless-attributes) as `query_builder_custom::schemaless` | `Schemaless`, a JSON column read and written with dot paths. |
+
+```toml
+reynotech-laravel-query-builder-custom = { git = "...", features = ["casts", "schemaless"] }
+```
+
+The date engine, [`php-dates`](https://crates.io/crates/php-dates), is always a dependency.
+
 ## Quick start
 
 ```rust
@@ -428,7 +443,7 @@ status.
 - **The adapter reads the query string only** (no request body), and a spatie configuration with no filter parameter
   (top-level filters) is left unchanged.
 - **There is no config file to publish** (`vendor:publish`): the environment and `with_config` replace it.
-- **Casts are a separate crate.** `DateCast` and `DateTimeCast` live in [`laravel-casts`](https://crates.io/crates/laravel-casts): they store attributes, not query them. The Mongo casts are not ported.
+- **Casts are a separate crate**, available with the `casts` feature. `DateCast` and `DateTimeCast` live in [`laravel-casts`](https://crates.io/crates/laravel-casts). The Mongo casts are not ported.
 
 ## Testing
 
@@ -438,6 +453,7 @@ comparisons).
 ```sh
 quay start tenancy-mysql   # MySQL 8.4 on 127.0.0.1:33081, root / secret
 cargo test
+cargo test --features casts,schemaless   # also the re-exported crates
 ```
 
 Each test binary creates its own database, `qbc_<pid>`, and drops the databases of earlier runs when it starts. The

@@ -6,15 +6,16 @@ with every change to the port.
 
 **Legend:** done and tested · partial · pending · not ported (reason given)
 
-Tests: 59 integration tests in the main crate on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
+Tests: 59 integration tests in the main crate (61 with the features `casts` and `schemaless`) on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
 [`php-dates`](https://github.com/reynotech/php-dates-rust), with 22 tests and a PHP 8.5 oracle.
 
 ## Next up
 
 - **Casts** (`DateCast`, `DateTimeCast`, `MongoDateCast`, `MongoDateTimeCast`): live in their own crate,
   [`laravel-casts`](https://crates.io/crates/laravel-casts) 0.1.0 ([repository](https://github.com/reynotech/laravel-casts-rust)),
-  on top of `php-dates`. `DateCast` and `DateTimeCast` are done; the Mongo casts are not ported. This crate does not
-  depend on it. An optional `casts` feature that re-exports it is an open idea.
+  on top of `php-dates`. `DateCast` and `DateTimeCast` are done; the Mongo casts are not ported. The `casts` feature
+  re-exports it and the service provider configures it from `Config::dates` at boot. The `schemaless` feature re-exports
+  `laravel-schemaless-attributes`. Both are tested in `tests/integrations.rs`.
 - **One crate, by decision.** A split into `filters`, `select` and a facade was built and reverted: `select` needs the
   filters' `Error`, `AdvancedFilter` and `QueryDefinition`, so it could not be used alone, and the split exposed internals.
   The date engine is the separate `php-dates` crate.
