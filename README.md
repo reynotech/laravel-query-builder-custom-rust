@@ -26,7 +26,7 @@ holds the service provider.
 | `reynotech-laravel-query-builder-custom-filters` | `query_builder_filters` | The core: filters, boolean expressions, the spatie v2 adapter, query definitions, `Config`, `Error`. |
 | `reynotech-laravel-query-builder-custom-select` | `query_builder_select` | Distinct values, remote select, selectable models, `DistinctConfig`. Depends on the filters crate. |
 
-Dates are the separate [`php-dates`](https://crates.io/crates/php-dates) crate.
+Dates are the separate [`php-dates`](https://crates.io/crates/php-dates) crate, and the model casts are [`laravel-casts`](https://crates.io/crates/laravel-casts).
 
 ## Requirements
 
@@ -444,7 +444,7 @@ status.
 - **The adapter reads the query string only** (no request body), and a spatie configuration with no filter parameter
   (top-level filters) is left unchanged.
 - **There is no config file to publish** (`vendor:publish`): the environment and `with_config` replace it.
-- **Casts are not part of this crate.** They store attributes, not query them. See [PORT_BACKLOG.md](PORT_BACKLOG.md).
+- **Casts are a separate crate.** `DateCast` and `DateTimeCast` live in [`laravel-casts`](https://crates.io/crates/laravel-casts): they store attributes, not query them. The Mongo casts are not ported.
 
 ## Testing
 
