@@ -2,6 +2,7 @@
 
 mod common;
 use common::*;
+use laravel::db::{self, col, sqlx::AssertSqlSafe};
 use query_builder_custom::AdvancedFilter;
 use serde_json::json;
 
@@ -91,17 +92,14 @@ async fn like_wildcards_in_the_value_match_only_themselves() {
 }
 
 #[laravel::test(app = common::app)]
-async fn an_empty_in_list_matches_nothing_and_an_empty_nin_everything() {
+async fn an_empty_in_or_nin_list_is_rejected() {
     prepare().await;
     let f = AdvancedFilter::string();
-    assert_eq!(
-        filtered(&f, op("in", ""), "name").await,
-        Vec::<String>::new()
-    );
-    assert_eq!(
-        filtered(&f, op("nin", ""), "name").await,
-        ["Alpha", "Alina", "Bob", "Carl"]
-    );
+    // `nin` of nothing kept every row: an empty list is now a 400 on both.
+    for operator in ["in", "nin"] {
+        let error = f.apply(items(), &op(operator, ""), "name").unwrap_err();
+        assert_eq!(error.status(), 400, "{operator}: {error}");
+    }
 }
 
 #[laravel::test(app = common::app)]
@@ -224,14 +222,24 @@ async fn date_filter_operators() {
         filtered(&f, json!(["myn", [null]]), "event_date").await,
         ["Carl"]
     );
-    // A value that is not a date in the filter format filters nothing.
-    let all = ["Alpha", "Alina", "Bob", "Carl"];
-    assert_eq!(filtered(&f, d("my", "2/2026"), "event_date").await, all);
+    // A blank value counts as not sent.
     assert_eq!(
-        filtered(&f, d("bmy", "02/2026,2/2026"), "event_date").await,
-        all
+        filtered(&f, json!(""), "event_date").await,
+        ["Alpha", "Alina", "Bob", "Carl"]
     );
-    assert_eq!(filtered(&f, d("eq", "31/02/2026"), "event_date").await, all);
+    assert_eq!(
+        filtered(&AdvancedFilter::number(), json!(""), "score").await,
+        ["Alpha", "Alina", "Bob", "Carl"]
+    );
+    // A value that is not a date in the filter format is a 400, not a filter left out.
+    for value in [
+        d("my", "2/2026"),
+        d("bmy", "02/2026,2/2026"),
+        d("eq", "31/02/2026"),
+    ] {
+        let error = f.apply(items(), &value, "event_date").unwrap_err();
+        assert_eq!(error.status(), 400, "{value}: {error}");
+    }
 }
 
 #[laravel::test(app = common::app)]
@@ -266,4 +274,33 @@ async fn operator_aliases_and_defaults_come_from_the_config() {
     let number = AdvancedFilter::number().config(config);
     assert_eq!(filtered(&string, "contains|li", "name").await, ["Alina"]);
     assert_eq!(filtered(&number, "20", "score").await, ["Bob", "Carl"]);
+}
+
+/// What the README says of large integers on a JSON path: MySQL compares the text it reads with
+/// the bound number in double precision. Text filters on the path compare exactly.
+#[laravel::test(app = common::app)]
+async fn a_large_integer_on_a_json_path_is_compared_in_double_precision() {
+    prepare().await;
+    for sql in [
+        "create table big_documents (id bigint primary key, meta json not null)",
+        r#"insert into big_documents values (1, '{"v": 9007199254740992}'), (2, '{"v": 9007199254740993}')"#,
+    ] {
+        db::connection("qbc")
+            .unwrap()
+            .query(AssertSqlSafe(sql.to_owned()))
+            .unprepared()
+            .await
+            .unwrap();
+    }
+    let found = async |filter: AdvancedFilter, value: &str| {
+        let query = db::table("big_documents").order_by(col("id").asc());
+        let query = filter.apply(query, &json!(value), "meta->v").unwrap();
+        query.pluck::<i64>("id").await.unwrap()
+    };
+    let number = AdvancedFilter::number;
+    assert_eq!(found(number(), "eq|9007199254740993").await, [1, 2]);
+    assert_eq!(found(number(), "gt|9007199254740992").await, [0_i64; 0]);
+    for filter in [AdvancedFilter::string(), AdvancedFilter::select()] {
+        assert_eq!(found(filter, "eq|9007199254740993").await, [2]);
+    }
 }

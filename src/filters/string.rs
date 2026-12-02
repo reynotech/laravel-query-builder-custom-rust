@@ -1,6 +1,7 @@
-use super::{AdvancedFilter, column, like_pattern, plain, scalar_text};
+use super::{AdvancedFilter, column, plain};
 use crate::{Error, Result};
 use laravel::db::Condition;
+use laravel_database::db::ExprInternals;
 use serde_json::Value;
 
 pub(super) const OPERATORS: &[&str] = &[
@@ -8,17 +9,37 @@ pub(super) const OPERATORS: &[&str] = &[
     "in", "nin",
 ];
 
+/// The text of a scalar. A boolean is the word the query string carried: the query builder turns
+/// `true` and `false` into booleans before the filter runs.
+fn word(value: &Value) -> Option<String> {
+    match value {
+        Value::Bool(flag) => Some(flag.to_string()),
+        value => plain(value),
+    }
+}
+
 pub(super) fn condition(
     filter: &AdvancedFilter,
     operator: &str,
     value: &Value,
     property: &str,
-) -> Result<Option<Condition>> {
-    let text = || scalar_text(filter, operator, value);
-    let like = |prefix: &str, suffix: &str| -> Result<Condition> {
-        Ok(column(property).like(like_pattern(&text()?, prefix, suffix)))
+) -> Result<Condition> {
+    let text = || {
+        word(value).ok_or_else(|| {
+            Error::value(format!(
+                "{} operator \"{operator}\" requires a scalar value.",
+                filter.class()
+            ))
+        })
     };
-    Ok(Some(match operator {
+    // `%`, `_` and `\` in the text match only themselves, on every driver.
+    let like = |prefix: &str, suffix: &str| -> Result<Condition> {
+        Ok(column(property).like_text(prefix, &text()?, suffix))
+    };
+    Ok(match operator {
+        // As Eloquent's `where($column, '=', null)`.
+        "eq" if value.is_null() => column(property).is_null(),
+        "neq" if value.is_null() => column(property).is_not_null(),
         "eq" => column(property).eq(text()?),
         "neq" => column(property).ne(text()?),
         "con" => like("%", "%")?,
@@ -31,23 +52,27 @@ pub(super) fn condition(
         "e" | "missing" | "null" => column(property).is_null() | column(property).eq(""),
         "ne" | "nnull" => column(property).is_not_null() & column(property).ne(""),
         "in" => column(property).is_in(list(filter, operator, value)?),
-        "nin" => {
-            let list = list(filter, operator, value)?;
-            if list.is_empty() {
-                return Ok(None);
-            }
-            column(property).is_not_in(list)
+        "nin" => column(property).is_not_in(list(filter, operator, value)?),
+        _ => {
+            return Err(Error::InvalidFilterOperator {
+                operator: operator.into(),
+                filter: filter.class(),
+            });
         }
-        _ => return Ok(None),
-    }))
+    })
 }
 
 fn list(filter: &AdvancedFilter, operator: &str, value: &Value) -> Result<Vec<String>> {
-    filter
-        .split_list(value)
+    let items = filter.split_list(value);
+    if items.is_empty() {
+        return Err(Error::value(format!(
+            "String filter operator \"{operator}\" requires at least one value."
+        )));
+    }
+    items
         .iter()
         .map(|item| {
-            plain(item).ok_or_else(|| {
+            word(item).ok_or_else(|| {
                 Error::value(format!(
                     "String filter operator \"{operator}\" requires scalar values."
                 ))

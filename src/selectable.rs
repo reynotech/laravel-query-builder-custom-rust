@@ -61,6 +61,8 @@ pub struct SelectPage {
 
 /// `Model::query()->toSelectPaginate($perPage)` for an explicit page.
 ///
+/// One query per page: no row is counted.
+///
 /// # Errors
 /// The database error. A page size or page of zero is read as 1.
 pub async fn to_select_paginate<M: Model + Selectable>(
@@ -70,7 +72,7 @@ pub async fn to_select_paginate<M: Model + Selectable>(
 ) -> Result<SelectPage> {
     let per_page = per_page.max(1);
     let paginator = query
-        .paginate(per_page)
+        .simple_paginate(per_page)
         .page(page.max(1))
         .await
         .map_err(crate::Error::from_framework)?;

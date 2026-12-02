@@ -1,4 +1,4 @@
-use super::{AdvancedFilter, column, plain};
+use super::{AdvancedFilter, column, nothing, plain};
 use crate::{
     Config, Error, Result,
     date_formats::{self, Kind, Purpose},
@@ -37,17 +37,24 @@ impl DateSpec {
         self
     }
 
-    fn input(&self, config: &Config) -> Result<PhpDatePattern> {
+    fn format(&self, config: &Config) -> Result<String> {
         let kind = if self.with_time {
             Kind::DateTime
         } else {
             Kind::Date
         };
-        let format = match &self.format {
-            Some(format) => format.clone(),
-            None => date_formats::format(config, kind, Purpose::Filter, None)?,
-        };
-        PhpDatePattern::compile_strict(&format).map_err(Error::from)
+        match &self.format {
+            Some(format) => Ok(format.clone()),
+            None => date_formats::format(config, kind, Purpose::Filter, None),
+        }
+    }
+
+    fn input(&self, config: &Config) -> Result<Input> {
+        let format = self.format(config)?;
+        Ok(Input {
+            pattern: PhpDatePattern::compile_strict(&format)?,
+            format,
+        })
     }
 
     fn month(&self, config: &Config) -> Result<PhpDatePattern> {
@@ -59,17 +66,144 @@ impl DateSpec {
     }
 }
 
-/// `$value[0]` once the request value is split on the operator delimiter. A list stays whole for
-/// the operators that take lists.
-fn first(filter: &AdvancedFilter, operator: &str, value: &Value) -> Value {
-    if value.is_array() && matches!(operator, "bw" | "in" | "bmy") {
-        return value.clone();
+/// The pattern a date filter reads its values with.
+struct Input {
+    pattern: PhpDatePattern,
+    format: String,
+}
+
+impl Input {
+    /// The whole value has to be one date: nothing is read from a part of it.
+    fn read(&self, operator: &str, value: &Value) -> Result<DateTime> {
+        plain(value)
+            .and_then(|text| self.pattern.parse(&text))
+            .ok_or_else(|| {
+                Error::value(format!(
+                    "Date filter operator \"{operator}\" requires a valid {} date.",
+                    self.format
+                ))
+            })
     }
-    filter
-        .split_delimiter_values(value)
-        .into_iter()
-        .next()
-        .unwrap_or(Value::Null)
+}
+
+/// The finest unit a pattern names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Precision {
+    Second,
+    Minute,
+    Hour,
+    Day,
+}
+
+fn precision(format: &str) -> Precision {
+    let mut finest = Precision::Day;
+    let mut characters = format.chars();
+    while let Some(character) = characters.next() {
+        match character {
+            // An escaped letter is text, not a token.
+            '\\' => {
+                characters.next();
+            }
+            's' | 'u' | 'v' | 'U' => return Precision::Second,
+            'i' => finest = Precision::Minute,
+            'G' | 'H' | 'g' | 'h' if finest == Precision::Day => finest = Precision::Hour,
+            _ => {}
+        }
+    }
+    finest
+}
+
+/// What one value of a date filter stands for.
+enum Reading {
+    /// A moment, compared as it is.
+    Moment(String),
+    /// From `start` up to `end`, excluded; no `end` when there is nothing after the last day.
+    Span { start: String, end: Option<String> },
+}
+
+/// Whole days, from the first to the last.
+fn days(from: Date, to: Date) -> Reading {
+    Reading::Span {
+        start: day_text(from),
+        end: to.checked_add(1.day()).ok().map(day_text),
+    }
+}
+
+/// From the first day of a month to the first day of the month after another.
+fn months(from: DateTime, to: DateTime) -> Reading {
+    Reading::Span {
+        start: day_text(from.date().first_of_month()),
+        end: to
+            .date()
+            .first_of_month()
+            .checked_add(1.month())
+            .ok()
+            .map(day_text),
+    }
+}
+
+/// A value of a day or date-time filter. A date-time pattern that stops at the minute or the
+/// hour names that whole minute or hour, so rows with seconds are not lost.
+fn reading(spec: &DateSpec, input: &Input, moment: DateTime) -> Reading {
+    if !spec.with_time {
+        return days(moment.date(), moment.date());
+    }
+    let unit = match precision(&input.format) {
+        Precision::Second => return Reading::Moment(moment_text(moment)),
+        Precision::Minute => 1.minute(),
+        Precision::Hour => 1.hour(),
+        Precision::Day => 1.day(),
+    };
+    Reading::Span {
+        start: moment_text(moment),
+        end: moment.checked_add(unit).ok().map(moment_text),
+    }
+}
+
+/// A comparison written on the bare column.
+///
+/// `DATE(column) = day` reads the same rows as `column >= day AND column < next day`, but a
+/// function around the column stops MySQL from using an index on it. The bounds keep the index
+/// usable on DATE and DATETIME/TIMESTAMP columns alike (`< next day` keeps the last microsecond
+/// of the day in).
+fn compare(property: &str, operator: &str, reading: Reading) -> Condition {
+    let column = column(property);
+    match reading {
+        Reading::Moment(moment) => match operator {
+            "eq" => column.eq(moment),
+            "neq" => column.ne(moment),
+            "lt" => column.lt(moment),
+            "lte" => column.le(moment),
+            "gt" => column.gt(moment),
+            _ => column.ge(moment),
+        },
+        Reading::Span { start, end } => match (operator, end) {
+            ("eq", Some(end)) => column.clone().ge(start) & column.lt(end),
+            ("neq", Some(end)) => column.clone().lt(start) | column.ge(end),
+            ("lt" | "neq", _) => column.lt(start),
+            ("lte", Some(end)) => column.lt(end),
+            ("lte", None) => column.is_not_null(),
+            ("gt", Some(end)) => column.ge(end),
+            ("gt", None) => nothing(property),
+            _ => column.ge(start),
+        },
+    }
+}
+
+/// From the start of one reading to the end of another, both included.
+fn between(property: &str, from: Reading, to: Reading) -> Condition {
+    match (from, to) {
+        (Reading::Moment(from), Reading::Moment(to)) => column(property).between(from, to),
+        (from, to) => compare(property, "gte", from) & compare(property, "lte", to),
+    }
+}
+
+/// `$value[0]`: a list of one is its value.
+fn single(value: &Value) -> &Value {
+    match value.as_array().map(Vec::as_slice) {
+        Some([only]) => only,
+        _ => value,
+    }
 }
 
 pub(super) fn condition(
@@ -78,60 +212,104 @@ pub(super) fn condition(
     operator: &str,
     value: &Value,
     property: &str,
-) -> Result<Option<Condition>> {
-    let config = &*filter.config;
-    let value = first(filter, operator, value);
-    let day = spec.input(config)?;
-    let month = spec.month(config)?;
-    let day_of = |value: &Value| plain(value).and_then(|text| day.parse(&text));
-    let month_of = |value: &Value| plain(value).and_then(|text| month.parse(&text));
+) -> Result<Condition> {
+    let config = filter.settings();
+    let month = |value: &Value| {
+        let pattern = spec.month(config)?;
+        plain(value)
+            .and_then(|text| pattern.parse(&text))
+            .ok_or_else(|| {
+                Error::value(
+                    "Date month/year filters require a value matching the configured month format.",
+                )
+            })
+    };
     Ok(match operator {
         "eq" | "neq" | "lt" | "lte" | "gt" | "gte" => {
-            day_of(&value).map(|date| compare_day(spec, property, operator, date))
+            let input = spec.input(config)?;
+            let moment = input.read(operator, single(value))?;
+            compare(property, operator, reading(spec, &input, moment))
         }
         "bw" => {
-            let range = filter.split_range(&value);
-            let start = range.first().unwrap_or(&Value::Null);
-            let end = range.get(1).unwrap_or(start);
-            match (day_of(start), day_of(end)) {
-                (Some(from), Some(to)) => Some(between_days(spec, property, from, to)),
-                _ => None,
-            }
+            let input = spec.input(config)?;
+            let (start, end) = filter.range(operator, value)?;
+            let from = reading(spec, &input, input.read(operator, &start)?);
+            let to = reading(spec, &input, input.read(operator, &end)?);
+            between(property, from, to)
         }
         "in" => {
-            let dates: Option<Vec<DateTime>> =
-                filter.split_list(&value).iter().map(day_of).collect();
-            match dates {
-                Some(dates) if !dates.is_empty() => Some(in_days(spec, property, &dates)),
+            let input = spec.input(config)?;
+            let readings = filter
+                .split_list(value)
+                .iter()
+                .map(|item| {
+                    input
+                        .read(operator, item)
+                        .map(|moment| reading(spec, &input, moment))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            if readings.is_empty() {
+                return Err(Error::value(
+                    "Date filter operator \"in\" requires one or more valid dates.",
+                ));
+            }
+            any_of(property, readings)
+        }
+        "relative" => {
+            let (from, to) = match single(value) {
+                Value::String(preset) => relative_range(config, preset)?,
                 _ => None,
             }
+            .ok_or_else(|| {
+                Error::value("Date filter operator \"relative\" contains an unknown preset.")
+            })?;
+            compare(property, "eq", days(from, to))
         }
-        "relative" => match &value {
-            Value::String(preset) => {
-                relative_range(config, preset)?.map(|(from, to)| whole_days(property, from, to))
-            }
-            _ => None,
-        },
         "my" | "myn" => {
+            let value = single(value);
             if operator == "myn" && (value.is_null() || value.as_str() == Some("null")) {
-                Some(column(property).is_null())
+                column(property).is_null()
             } else {
-                month_of(&value).map(|date| months(property, date, date))
+                let date = month(value)?;
+                compare(property, "eq", months(date, date))
             }
         }
         "bmy" => {
-            let range = filter.split_range(&value);
-            let start = range.first().unwrap_or(&Value::Null);
-            let end = range.get(1).unwrap_or(start);
-            match (month_of(start), month_of(end)) {
-                (Some(from), Some(to)) => Some(months(property, from, to)),
-                _ => None,
-            }
+            let (start, end) = filter.range(operator, value)?;
+            compare(property, "eq", months(month(&start)?, month(&end)?))
         }
-        "null" => Some(column(property).is_null()),
-        "nnull" => Some(column(property).is_not_null()),
-        _ => None,
+        "null" => column(property).is_null(),
+        "nnull" => column(property).is_not_null(),
+        _ => {
+            return Err(Error::InvalidFilterOperator {
+                operator: operator.into(),
+                filter: filter.class(),
+            });
+        }
     })
+}
+
+/// One `in` list of moments, else one `or` per day, minute or hour.
+fn any_of(property: &str, readings: Vec<Reading>) -> Condition {
+    if readings
+        .iter()
+        .all(|reading| matches!(reading, Reading::Moment(_)))
+    {
+        return column(property).is_in(
+            readings
+                .into_iter()
+                .filter_map(|reading| match reading {
+                    Reading::Moment(moment) => Some(moment),
+                    Reading::Span { .. } => None,
+                })
+                .collect::<Vec<_>>(),
+        );
+    }
+    db::any(
+        readings
+            .into_iter()
+            .map(|reading| compare(property, "eq", reading)),
+    )
 }
 
 /// `Y-m-d`, with a year of four digits.
@@ -150,85 +328,15 @@ fn moment_text(moment: DateTime) -> String {
     )
 }
 
-fn next_day(date: Date) -> String {
-    day_text(date.saturating_add(1.day()))
-}
-
-/// A comparison against a calendar day, written on the bare column.
-///
-/// `DATE(column) = day` reads the same rows as `column >= day AND column < next day`, but a
-/// function around the column stops MySQL from using an index on it. The bounds keep the index
-/// usable on DATE and DATETIME/TIMESTAMP columns alike (`< next day` keeps the last microsecond
-/// of the day in). With time (`DateTimeFilter`) the moment is compared as it is.
-fn compare_day(spec: &DateSpec, property: &str, operator: &str, date: DateTime) -> Condition {
-    let column = column(property);
-    if spec.with_time {
-        let moment = moment_text(date);
-        return match operator {
-            "eq" => column.eq(moment),
-            "neq" => column.ne(moment),
-            "lt" => column.lt(moment),
-            "lte" => column.le(moment),
-            "gt" => column.gt(moment),
-            _ => column.ge(moment),
-        };
-    }
-    let day = day_text(date.date());
-    let next = next_day(date.date());
-    match operator {
-        "eq" => column.clone().ge(day) & column.lt(next),
-        "neq" => column.clone().lt(day) | column.ge(next),
-        "lt" => column.lt(day),
-        "lte" => column.lt(next),
-        "gt" => column.ge(next),
-        _ => column.ge(day),
-    }
-}
-
-/// From the first to the last day, both whole (see [`compare_day`]).
-fn between_days(spec: &DateSpec, property: &str, from: DateTime, to: DateTime) -> Condition {
-    if spec.with_time {
-        return column(property).between(moment_text(from), moment_text(to));
-    }
-    whole_days(property, from.date(), to.date())
-}
-
-fn whole_days(property: &str, from: Date, to: Date) -> Condition {
-    column(property).ge(day_text(from)) & column(property).lt(next_day(to))
-}
-
-fn in_days(spec: &DateSpec, property: &str, dates: &[DateTime]) -> Condition {
-    if spec.with_time {
-        return column(property).is_in(
-            dates
-                .iter()
-                .map(|date| moment_text(*date))
-                .collect::<Vec<_>>(),
-        );
-    }
-    db::any(
-        dates
-            .iter()
-            .map(|date| compare_day(spec, property, "eq", *date)),
-    )
-}
-
-/// From the first day of a month to the first day of the month after another.
-fn months(property: &str, from: DateTime, to: DateTime) -> Condition {
-    let from = from.date().first_of_month();
-    let until = to.date().first_of_month().saturating_add(1.month());
-    column(property).ge(day_text(from)) & column(property).lt(day_text(until))
-}
-
 /// Where "today" is: the fixed day of the config, else now in `boolean_expressions.timezone`
 /// or `app.timezone`.
 fn today(config: &Config) -> Result<Date> {
     if let Some(today) = config.today {
         return Ok(today);
     }
-    let zoned = Timestamp::now()
-        .in_tz(config.timezone())
-        .map_err(|_| Error::argument(format!("Unknown timezone \"{}\".", config.timezone())))?;
+    let zoned = Timestamp::now().in_tz(config.timezone()).map_err(|_| {
+        Error::configuration(format!("Unknown timezone \"{}\".", config.timezone()))
+    })?;
     Ok(zoned.date())
 }
 
@@ -267,8 +375,8 @@ pub(super) fn validate(
     operator: &str,
     value: &Value,
 ) -> Result<()> {
-    let config = &*filter.config;
-    let day = spec.input(config)?;
+    let config = filter.settings();
+    let day = spec.input(config)?.pattern;
     let month = spec.month(config)?;
     let is_day = |item: &Value| item.as_str().is_some_and(|text| day.parse(text).is_some());
     let is_month = |item: &Value| {
@@ -318,15 +426,7 @@ pub(super) fn validate(
         }
         _ if is_day(value) => Ok(()),
         _ => {
-            let kind = if spec.with_time {
-                Kind::DateTime
-            } else {
-                Kind::Date
-            };
-            let format = match &spec.format {
-                Some(format) => format.clone(),
-                None => date_formats::format(config, kind, Purpose::Filter, None)?,
-            };
+            let format = spec.format(config)?;
             Err(Error::value(format!(
                 "Date filter operator \"{operator}\" requires a valid {format} date."
             )))

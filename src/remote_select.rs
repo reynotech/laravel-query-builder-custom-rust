@@ -1,11 +1,12 @@
 //! Builds the payload remote async selects consume, without owning routes.
 //! Columns are supplied by application code, never read from the request.
 
-use crate::{Error, Result, filters::like_pattern, selectable::Selectable};
+use crate::{Error, Result, selectable::Selectable};
 use laravel::{
     db::{self, Builder, col},
     model::Model,
 };
+use laravel_database::db::ExprInternals;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -78,6 +79,7 @@ pub struct RemoteSelect<'a> {
     label_column: &'a str,
     value_column: &'a str,
     selector: Option<Option<&'a str>>,
+    max_search_length: usize,
 }
 
 impl<'a> RemoteSelect<'a> {
@@ -89,7 +91,14 @@ impl<'a> RemoteSelect<'a> {
             label_column: "name",
             value_column: "id",
             selector: None,
+            max_search_length: 2000,
         }
+    }
+
+    /// Longest search text, in bytes; 2000 by default. A longer one is a 400.
+    pub const fn max_search_length(mut self, max_search_length: usize) -> Self {
+        self.max_search_length = max_search_length;
+        self
     }
 
     /// Options per page.
@@ -114,15 +123,21 @@ impl<'a> RemoteSelect<'a> {
 
     /// Search, paginate and map a model query; each model is read as its serialized form.
     ///
+    /// One query per page: no row is counted.
+    ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for an empty search column; the database error.
+    /// [`Error::InvalidFilterValue`] for a search over [`Self::max_search_length`];
+    /// [`Error::Configuration`] for an empty search column or a model that does not serialize; the
+    /// database error.
     pub async fn paginate<M: Model + Serialize>(
         &self,
         query: Builder<M>,
         request: &RemoteSelectRequest,
     ) -> Result<RemoteSelectPage> {
         self.run(query, request, |model| {
-            serde_json::to_value(model).unwrap_or(Value::Null)
+            serde_json::to_value(model).map_err(|error| {
+                Error::configuration(format!("A remote select model does not serialize: {error}"))
+            })
         })
         .await
     }
@@ -130,14 +145,14 @@ impl<'a> RemoteSelect<'a> {
     /// As [`Self::paginate`], reading each item from [`Selectable`] (see [`Self::selector`]).
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for an empty search column; the database error.
+    /// As [`Self::paginate`].
     pub async fn paginate_selectable<M: Model + Selectable>(
         &self,
         query: Builder<M>,
         request: &RemoteSelectRequest,
     ) -> Result<RemoteSelectPage> {
         let kind = self.selector.flatten();
-        self.run(query, request, move |model| model.selector(kind))
+        self.run(query, request, move |model| Ok(model.selector(kind)))
             .await
     }
 
@@ -145,25 +160,11 @@ impl<'a> RemoteSelect<'a> {
         &self,
         query: Builder<M>,
         request: &RemoteSelectRequest,
-        read: impl Fn(&M) -> Value,
+        read: impl Fn(&M) -> Result<Value>,
     ) -> Result<RemoteSelectPage> {
-        if self.search_columns.iter().any(|column| column.is_empty()) {
-            return Err(Error::argument(
-                "Remote select search columns must be non-empty strings.",
-            ));
-        }
-        let query = if request.search.is_empty() || self.search_columns.is_empty() {
-            query
-        } else {
-            let pattern = like_pattern(&request.search, "%", "%");
-            query.filter(db::any(
-                self.search_columns
-                    .iter()
-                    .map(|column| col(column).like(pattern.clone())),
-            ))
-        };
-        let paginator = query
-            .paginate(self.per_page.max(1))
+        let paginator = self
+            .searched(query, request)?
+            .simple_paginate(self.per_page.max(1))
             .page(request.page)
             .await
             .map_err(Error::from_framework)?;
@@ -172,17 +173,47 @@ impl<'a> RemoteSelect<'a> {
                 .items()
                 .iter()
                 .map(|model| {
-                    let item = read(model);
-                    RemoteOption {
+                    let item = read(model)?;
+                    Ok(RemoteOption {
                         label: data_get(&item, self.label_column),
                         value: data_get(&item, self.value_column),
-                    }
+                    })
                 })
-                .collect(),
+                .collect::<Result<_>>()?,
             current_page: paginator.current_page(),
             has_more: paginator.has_more_pages(),
             per_page: paginator.per_page(),
         })
+    }
+
+    /// `query` narrowed by the search text. `%`, `_` and `\` in it match only themselves.
+    fn searched<M: Model>(
+        &self,
+        query: Builder<M>,
+        request: &RemoteSelectRequest,
+    ) -> Result<Builder<M>> {
+        if self.search_columns.iter().any(|column| column.is_empty()) {
+            return Err(Error::configuration(
+                "Remote select search columns must be non-empty strings.",
+            ));
+        }
+        if request.search.len() > self.max_search_length {
+            return Err(Error::value(format!(
+                "The search text may not exceed {} bytes.",
+                self.max_search_length
+            )));
+        }
+        Ok(
+            if request.search.is_empty() || self.search_columns.is_empty() {
+                query
+            } else {
+                query.filter(db::any(
+                    self.search_columns
+                        .iter()
+                        .map(|column| col(column).like_text("%", &request.search, "%")),
+                ))
+            },
+        )
     }
 }
 

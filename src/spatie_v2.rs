@@ -5,6 +5,28 @@ use spatie_query_builder::QueryBuilderRequest;
 
 const PREFIX: &str = "__reynotech_spatie_v2_conditions__:";
 
+/// The length of `bytes` bytes in base64.
+pub(crate) const fn encoded_length(bytes: usize) -> usize {
+    bytes.div_ceil(3).saturating_mul(4)
+}
+
+/// The conditions of a request value for a filter: `None` for a value without the marker. A
+/// marker that cannot be read is an error, not text to search for.
+pub(crate) fn decode(value: &Value, config: &Config) -> Result<Option<SpatieV2FilterConditions>> {
+    let Some(payload) = value.as_str().and_then(|text| text.strip_prefix(PREFIX)) else {
+        return Ok(None);
+    };
+    let limit = config.filters.limits.max_payload_length.max(1);
+    if payload.len() > encoded_length(limit) {
+        return Err(Error::value(format!(
+            "The filter conditions may not exceed {limit} bytes."
+        )));
+    }
+    SpatieV2FilterConditions::from_encoded(value)
+        .map(Some)
+        .ok_or_else(|| Error::argument("The filter conditions encoding is invalid."))
+}
+
 /// How a condition joins the ones before it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Join {
@@ -171,6 +193,47 @@ fn slot<'a>(conditions: &mut Vec<(&'a str, Vec<FilterCondition>)>, field: &'a st
     conditions.len() - 1
 }
 
+/// Remove the filters whose value is empty, so they are absent: their `.default()` applies and
+/// they restrict nothing the request did not ask for.
+///
+/// Call it before [`normalize`] and before building the `QueryBuilder` when a frontend sends
+/// `filter[x]=` for a box the user left blank. Without it the filter counts as sent, so no
+/// `.default()` applies: a string or open select filter compares with the empty text, and a
+/// number, date or limited select filter applies nothing (see the README). Empty means `""`, null, or a list or object
+/// that holds nothing else. `filter[x]=eq|` is not empty: it names an operator.
+///
+/// With a spatie configuration that has no filter parameter (top-level filters), every empty
+/// parameter of the request is removed.
+///
+/// # Errors
+/// [`Error::InvalidArgument`] if the request data cannot be rebuilt.
+pub fn drop_empty_filters(
+    request: &QueryBuilderRequest,
+    parameters: &spatie_query_builder::Parameters,
+) -> Result<QueryBuilderRequest> {
+    let mut data = request.data().clone();
+    match parameters.filter.as_deref() {
+        Some(parameter) => {
+            if let Some(Value::Object(filters)) = data.get_mut(parameter) {
+                filters.retain(|_, value| !is_empty(value));
+            }
+        }
+        None => data.retain(|_, value| !is_empty(value)),
+    }
+    QueryBuilderRequest::new(Value::Object(data))
+        .map_err(|error| Error::argument(error.to_string()))
+}
+
+fn is_empty(value: &Value) -> bool {
+    match value {
+        Value::Null => true,
+        Value::String(text) => text.is_empty(),
+        Value::Array(items) => items.iter().all(is_empty),
+        Value::Object(items) => items.values().all(is_empty),
+        _ => false,
+    }
+}
+
 /// Converts the opt-in spatie-v2 filter-key contract (`filter[field|op]`) into values the
 /// advanced filters understand, before the allowlist resolves filter names.
 ///
@@ -206,7 +269,10 @@ pub fn normalize(
     let mut expression_fields = Vec::<&str>::new();
     for key in filters.keys() {
         if let Some(parsed) = parse_key(key, delimiter) {
-            v2_fields.push(parsed.field);
+            // Once per field: a request may send thousands of keys.
+            if !v2_fields.contains(&parsed.field) {
+                v2_fields.push(parsed.field);
+            }
             if parsed.operator == expression_operator {
                 expression_fields.push(parsed.field);
             }

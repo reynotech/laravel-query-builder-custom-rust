@@ -10,6 +10,7 @@ repository = "https://github.com/reynotech/laravel-query-builder-custom-rust"
 keywords = ["laravel", "query-builder", "filters", "spatie", "eloquent"]
 categories = ["database", "web-programming"]
 readme = "README.md"
+exclude = ["/AUDIT.md", "/.github", "/deny.toml", "/fuzz", "/tests/differential", "/tests/differential.rs"]
 
 [lib]
 name = "query_builder_custom"
@@ -32,6 +33,9 @@ schemaless = ["dep:laravel-schemaless-attributes", "laravel-schemaless-attribute
 [dependencies]
 # spatie-laravel-query-builder 0.1.0 requires exactly laravel-rust 0.1.0.
 laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
+# `ExprInternals::like_text`, the `like` that escapes on every driver, is not exported by `laravel`. It is the
+# exact version laravel-rust 0.1.0 itself requires, so it adds no crate to the tree.
+laravel_database = { package = "laravel-rust-database", version = "=0.1.0", default-features = false, features = ["database"] }
 spatie-laravel-query-builder = "0.1.0"
 spatie-laravel-package-tools = "0.1.2"
 serde = { version = "1", features = ["derive"] }
@@ -43,8 +47,13 @@ laravel-casts = { version = "0.1", optional = true }
 laravel-schemaless-attributes = { version = "0.1", optional = true }
 
 [dev-dependencies]
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-mysql"] }
+# MySQL for the integration suite (needs a server), SQLite in memory for the tests that need none.
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-mysql", "database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[[bench]]
+name = "filters"
+harness = false
 
 [lints.rust]
 unsafe_code = "forbid"

@@ -3,6 +3,7 @@
 
 mod common;
 use common::*;
+use laravel::db::{self, sqlx::AssertSqlSafe};
 use laravel::model::model;
 use query_builder_custom::{
     Addons, AdvancedFilter, Config, DistinctValues, Error, Field, HasQueryDefinition,
@@ -198,7 +199,7 @@ async fn addons_add_fields_by_name_or_all() {
     .unwrap_err();
     assert!(error.to_string().contains("created_at"), "{error}");
     assert!(
-        matches!(definition().build("nope").err(), Some(Error::InvalidArgument(m)) if m == "Unknown addon [nope].")
+        matches!(definition().build("nope").err(), Some(Error::Configuration(m)) if m == "Unknown addon [nope].")
     );
 }
 
@@ -468,7 +469,7 @@ async fn remote_select_rejects_empty_search_columns() {
         .paginate(Client::query(), &request)
         .await
         .unwrap_err();
-    assert!(matches!(error, Error::InvalidArgument(_)));
+    assert!(matches!(error, Error::Configuration(_)));
     assert_eq!(
         error.to_string(),
         "Remote select search columns must be non-empty strings."
@@ -858,4 +859,65 @@ async fn selectable_helpers_run_from_the_model_query() {
         (page.current_page, page.has_more, page.data.len()),
         (3, false, 1)
     );
+}
+
+#[model]
+pub struct Amount {
+    pub id: i64,
+}
+
+/// A `DECIMAL` is listed as the database writes it, never in scientific notation, and what is
+/// listed filters back to its row.
+#[laravel::test(app = common::app)]
+async fn distinct_decimals_are_written_in_plain_notation() {
+    prepare().await;
+    for sql in [
+        "create table amounts (id bigint primary key, value decimal(30,10) not null, index (value))",
+        "insert into amounts values (1, -0.0000001), (2, 0), (3, 0.0000000001), (4, 0.5), (5, 1000)",
+    ] {
+        db::connection("qbc")
+            .unwrap()
+            .query(AssertSqlSafe(sql.to_owned()))
+            .unprepared()
+            .await
+            .unwrap();
+    }
+    let definition = QueryDefinition::<Amount>::new("amounts")
+        .field(Field::new("value").filter(AdvancedFilter::number()));
+    let expected = [
+        "-0.0000001000",
+        "0.0000000000",
+        "0.0000000001",
+        "0.5000000000",
+        "1000.0000000000",
+    ];
+    let mut listed = vec![];
+    let mut cursor = None;
+    loop {
+        let page = DistinctValues::new(&definition)
+            .paginate(
+                Amount::query(),
+                &json!({ "_dist": "value", "_dcur": cursor }),
+                Some(2),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+        listed.extend(page.data);
+        cursor = page.next_cursor;
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(listed, expected.map(|value| json!(value)));
+    for (id, value) in (1..).zip(&listed) {
+        let found = AdvancedFilter::number()
+            .apply(Amount::query(), value, "value")
+            .unwrap()
+            .get()
+            .await
+            .unwrap();
+        let found: Vec<i64> = found.iter().map(|amount| amount.id).collect();
+        assert_eq!(found, [id], "{value}");
+    }
 }

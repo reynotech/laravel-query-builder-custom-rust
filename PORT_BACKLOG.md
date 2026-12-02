@@ -6,11 +6,32 @@ with every change to the port.
 
 **Legend:** done and tested · partial · pending · not ported (reason given)
 
-Tests: 60 integration tests in the main crate (62 with the features `casts` and `schemaless`) on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
+Tests: the integration suite runs on MySQL 8.4 (`quay start tenancy-mysql`); `fail_closed`, `hardening` and `http_errors`
+run on SQLite in memory and need no server (see the README). `differential` compares with the answers of the PHP package
+(`tests/differential/oracle.php`), `mysql_isolation` and `mysql_plans` check concurrency and query plans. The date engine has its own crate,
 [`php-dates`](https://github.com/reynotech/php-dates-rust), with 22 tests and a PHP 8.5 oracle.
 
 ## Next up
 
+- **PostgreSQL** is not verified. Date and select filters bind text; native types need a server to test against.
+  `tests/postgres.rs` is ready and has never run (`QUERY_BUILDER_CUSTOM_TEST_POSTGRES_URL`). Check there the statement
+  cache too: `sqlx` keys it by SQL text, whatever type the request bound.
+- **Statement types** (upstream): MySQL keeps the type of a number, boolean or date bound to a prepared statement. The
+  filters here mark their own SQL, but `AllowedFilter::exact`/`operator` of `spatie-laravel-query-builder` bind a boolean
+  for `true`/`false` and stay exposed (it should bind the word to the same statement, or mark it), as do
+  `cursor_paginate` of `laravel-rust` (types from the request) and any application query. A fix for all of them belongs
+  in the driver or framework: the parameter types in the statement cache key. Smaller, here: the number filter shares a
+  statement between integers and decimals, which changes some answers for `in` with a negative member on an UNSIGNED
+  column and for `between` on a DATETIME column.
+- **`casts::dynamic`**: after `laravel-casts` 0.1.1 is published, in `Cargo.toml` change the dependency to
+  `laravel-casts = { version = "0.1.1", optional = true }` and add the feature
+  `casts-dynamic = ["casts", "laravel-casts/dynamic"]`. Checked on 2026-12-02 against the local 0.1.1 sources through
+  `--config 'patch.crates-io.laravel-casts.path="..."'`: it builds, and
+  `query_builder_custom::casts::dynamic::Caster` is reachable. Before the publish the manifest would not resolve.
+- **Time zones**: date bounds are compared with stored values without conversion.
+- **`.default()` and blank values**: `filter[x]=` annuls a default (number, date and `select_values` filters count it as
+  not sent; string and `select()` compare with it). A filter cannot see that spatie has a default for it;
+  `drop_empty_filters` keeps it, and a full fix belongs in `spatie-laravel-query-builder`.
 - **Casts** (`DateCast`, `DateTimeCast`, `MongoDateCast`, `MongoDateTimeCast`): live in their own crate,
   [`laravel-casts`](https://crates.io/crates/laravel-casts) 0.1.0 ([repository](https://github.com/reynotech/laravel-casts-rust)),
   on top of `php-dates`. `DateCast` and `DateTimeCast` are done; the Mongo casts are not ported. The `casts` feature
@@ -26,18 +47,18 @@ Tests: 60 integration tests in the main crate (62 with the features `casts` and 
 | Status | PHP | Rust | Notes |
 |---|---|---|---|
 | done | `Filters/BaseAdvancedFilter` | `AdvancedFilter` | Operator parsing, aliases, defaults, list/range splitting, `A\|B` read whole, expression and condition dispatch. |
-| done | `Filters/StringAdvancedFilter` | `AdvancedFilter::string()` | All operators. `LIKE` wildcards are escaped (deliberate difference). Tested on MySQL, JSON paths included. `filters.json_casts.string` (`CAST(.. AS CHAR)`) is not ported, by design (see the key matrix). The `Closure $query` constructor argument is dead code in PHP (assigned, never read), so there is nothing to port. |
+| done | `Filters/StringAdvancedFilter` | `AdvancedFilter::string()` | All operators. `LIKE` wildcards are escaped (deliberate difference). Tested on MySQL, JSON paths included; escaping also on SQLite. `filters.json_casts.string` (`CAST(.. AS CHAR)`) is not ported, by design (see the key matrix). The `Closure $query` constructor argument is dead code in PHP (assigned, never read), so there is nothing to port. |
 | done | `Filters/NumberAdvancedFilter` | `AdvancedFilter::number()` | All operators. Non-numeric values are a 400. `filters.json_casts.number` is not ported, by design (see the key matrix). |
-| done | `Filters/SelectAdvancedFilter` | `AdvancedFilter::select()` / `select_values()` | Allowed values enforced. |
-| done | `Filters/DateFilter`, `DateTimeFilter` | `AdvancedFilter::date()` / `date_time()` | Bounds on the bare column, checked against `DATE(col)` on DATE, DATETIME and TIMESTAMP, and `EXPLAIN` shows the index. Relative presets with a fixed "today" in tests. |
+| done | `Filters/SelectAdvancedFilter` | `AdvancedFilter::select()` / `select_values()` | Allowed values enforced. An empty `in`/`nin` is a 400 (deliberate difference; PHP applies no filter). |
+| done | `Filters/DateFilter`, `DateTimeFilter` | `AdvancedFilter::date()` / `date_time()` | Bounds on the bare column, checked against `DATE(col)` on DATE, DATETIME and TIMESTAMP, and `EXPLAIN` shows the index. Relative presets with a fixed "today" in tests. Unreadable values are a 400 and a date-time pattern without seconds covers the whole minute (deliberate differences). |
 | done | `BooleanFilterExpression` | `BooleanFilterExpression` | Same grammar, limits and base64url encoding. |
 | done | `SpatieV2FilterConditions` | `SpatieV2FilterConditions` | Same encoding. |
 | partial | `SpatieV2FilterRequestAdapter` | `normalize` | Query-string data only; top-level filters unchanged. |
-| done | `Exceptions/InvalidFilterOperator`, `InvalidFilterValue` | `Error` | Answered with status 400. |
+| done | `Exceptions/InvalidFilterOperator`, `InvalidFilterValue` | `Error`, `http_error` | Answered with status 400; faults of the application are 500. |
 | done | `DateFormats` | `php_dates::formats`, `date_formats` | `format`, `frontend_config`, `to_dayjs`. Lives in the framework-free `php-dates` crate; `date_formats` resolves them against `Config`. |
 | done | PHP date patterns | `php_dates::PhpDatePattern` | Every token of `format()` and `createFromFormat()`, tested against PHP 8.5. Filters read patterns with `compile_strict` and require the text to read back identically. |
 | partial | `Traits/HasQueryDefinition` | `HasQueryDefinition` (trait on the model), `QueryDefinition`, `Field`, `Addons` | `Client::table_query_definition_filters("*")` returns `(filters, sorts)`. `queryFilters` + `queryAddons` + default addons from config. The array form (`queryDefinition()`, `tableQueryDefinitionAll`, `processFilters`) is not ported. |
-| done | `Traits/Builders/DistinctValuesQueryBuilder` | `DistinctValues` | Page-based and cursor endpoints, `value_alias`, `order_by`, `pre_query`, `filterer`. Values are text. `distinct.filter_separator` is not ported on purpose: in PHP it makes a search with a comma apply no filter (checked on PHP 8.5). |
+| done | `Traits/Builders/DistinctValuesQueryBuilder` | `DistinctValues` | Page-based and cursor endpoints, `value_alias`, `order_by`, `pre_query`, `filterer`. Values keep their type; fields are authorized by addon and callback fields are opt-in (deliberate differences). `distinct.filter_separator` is not ported on purpose: in PHP it makes a search with a comma apply no filter (checked on PHP 8.5). |
 | done | `RemoteSelect` | `RemoteSelect`, `RemoteSelectRequest` | Search columns (an empty one is rejected, as in PHP), page, selector. |
 | done | `Traits/Selectable/*`, builder macros | `Selectable`, `selectable::*`, `SelectableQuery` | A trait replaces method-name lookup; `Client::query().to_select(..)` mirrors the builder macros. |
 | not ported | `Casts/*` | crate [`laravel-casts`](https://crates.io/crates/laravel-casts) | Separate crate. `DateCast`, `DateTimeCast` done there; Mongo casts not ported. |
@@ -62,7 +83,7 @@ Every key of `config/query_builder_custom.php`, checked against the Rust `Config
 | `distinct.request_keys.*`, `per_page`, `order_by`, `default_filterer`, `value_alias` | `distinct.*` | done |
 | `distinct.filter_separator` | none | not ported, **on purpose**: with a comma in the search text PHP builds `[operator, value]` from the parts and applies no filter (every value comes back). Here the text goes whole to the filter, and `in\|a,b` is a list |
 | `has_query_definition.addons.*` (`enabled`, `fields`, `filter`, `sort`) | `has_query_definition.addons.*` | done |
-| `has_query_definition.array_value_delimiter` | none | not ported: belongs to the array form of `queryDefinition()` |
+| `has_query_definition.array_value_delimiter` | `Field::value_delimiter`, per callback field | partial: `bootHasQueryDefinition` sets it as the global delimiter of the query builder (filters, sorts, includes, fields, appends). Here that is `spatie_query_builder::Config::delimiter` (`,` by default); advanced filters split on `filters.separator` |
 | `casts.*` | crate `laravel-casts` | out of this crate |
 
 ## Public API

@@ -15,10 +15,10 @@ mod spatie_v2;
 pub use boolean_expression::{BooleanFilterExpression, Join as ExpressionJoin, Node};
 pub use config::{
     Addon, App, BooleanExpressions, Config, Defaults, Distinct, DistinctKeys, FilterKind, Filters,
-    HasQueryDefinitionConfig, SpatieV2,
+    HasQueryDefinitionConfig, Limits, SpatieV2,
 };
 pub use distinct::{DistinctCursorPage, DistinctValues};
-pub use error::{Error, Result};
+pub use error::{Error, Result, http_error};
 pub use filters::{AdvancedFilter, DateSpec};
 /// The model casts, with the feature `casts`: [`laravel-casts`](https://crates.io/crates/laravel-casts).
 ///
@@ -35,7 +35,9 @@ pub use remote_select::{RemoteOption, RemoteSelect, RemoteSelectPage, RemoteSele
 #[cfg(feature = "schemaless")]
 pub use schemaless_attributes as schemaless;
 pub use selectable::{Selectable, SelectableQuery};
-pub use spatie_v2::{FilterCondition, Join as ConditionJoin, SpatieV2FilterConditions, normalize};
+pub use spatie_v2::{
+    FilterCondition, Join as ConditionJoin, SpatieV2FilterConditions, drop_empty_filters, normalize,
+};
 
 /// Register the package with Laravel, defined once with
 /// [`spatie-laravel-package-tools`](https://crates.io/crates/spatie-laravel-package-tools).

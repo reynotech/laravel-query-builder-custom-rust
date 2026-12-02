@@ -57,6 +57,8 @@ pub struct Filters {
     pub spatie_v2: SpatieV2,
     /// Limits of `filter[field|expr]` boolean expressions.
     pub boolean_expressions: BooleanExpressions,
+    /// Limits of everything else a request sends to a filter.
+    pub limits: Limits,
 }
 
 impl Default for Filters {
@@ -68,6 +70,37 @@ impl Default for Filters {
             operator_aliases: BTreeMap::new(),
             spatie_v2: SpatieV2::default(),
             boolean_expressions: BooleanExpressions::default(),
+            limits: Limits::default(),
+        }
+    }
+}
+
+/// `filters.limits`: how much one request value may carry outside boolean expressions, which have
+/// their own [`BooleanExpressions`] limits. Anything over a limit is a 400. A limit of 0 is read as 1.
+///
+/// Not in the PHP package.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Limits {
+    /// Most members of a list (`in`, `nin`), and most values over all the conditions of one field
+    /// of the `spatie-v2` contract. A date `in` writes one `or` per date, and SQLite refuses an
+    /// expression about 1000 deep.
+    pub max_values: usize,
+    /// Longest single value, in bytes: one list member, or a whole scalar value.
+    pub max_value_length: usize,
+    /// Most `filter[field|op]` conditions of one field.
+    pub max_conditions: usize,
+    /// Largest decoded `filter[field|op]` conditions payload, in bytes.
+    pub max_payload_length: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_values: 500,
+            max_value_length: 2000,
+            max_conditions: 50,
+            max_payload_length: 65536,
         }
     }
 }
@@ -297,6 +330,7 @@ impl Config {
     /// | `filters.defaults.{string,number,date,datetime,select}` | `..._DEFAULT_{STRING,NUMBER,DATE,DATETIME,SELECT}_OPERATOR` |
     /// | `filters.spatie_v2.enabled` | `..._SPATIE_V2_ENABLED` |
     /// | `filters.boolean_expressions.*` | `..._EXPRESSION_{OPERATOR,MAX_PAYLOAD_LENGTH,MAX_DEPTH,MAX_CONDITIONS,MAX_VALUES_PER_CONDITION,MAX_VALUE_LENGTH,TIMEZONE}` |
+    /// | `filters.limits.*` | `..._LIMIT_{MAX_VALUES,MAX_VALUE_LENGTH,MAX_CONDITIONS,MAX_PAYLOAD_LENGTH}` |
     /// | `dates.{date,date_time,month}` | `..._DATE_FORMAT`, `..._DATETIME_FORMAT`, `..._MONTH_FORMAT` |
     /// | `dates.value.*` and `dates.filter.*` | `..._{DATE,DATETIME,MONTH}_VALUE_FORMAT` and `..._{DATE,DATETIME,MONTH}_FILTER_FORMAT` |
     /// | `app.timezone`, `dates.date_format_solo`, `dates.date_format` (legacy) | `..._TIMEZONE`, `..._APP_DATE_FORMAT_SOLO`, `..._APP_DATE_FORMAT` |
@@ -369,6 +403,18 @@ impl Config {
             }
         }
 
+        let limits = &mut filters.limits;
+        for (name, slot) in [
+            ("LIMIT_MAX_VALUES", &mut limits.max_values),
+            ("LIMIT_MAX_VALUE_LENGTH", &mut limits.max_value_length),
+            ("LIMIT_MAX_CONDITIONS", &mut limits.max_conditions),
+            ("LIMIT_MAX_PAYLOAD_LENGTH", &mut limits.max_payload_length),
+        ] {
+            if let Some(limit) = env.get(&key(name)) {
+                *slot = limit;
+            }
+        }
+
         let distinct = &mut config.distinct;
         for (name, slot) in [
             ("DISTINCT_FIELD_KEY", &mut distinct.request_keys.field),
@@ -385,6 +431,67 @@ impl Config {
             .get(&key("DISTINCT_PER_PAGE"))
             .unwrap_or(distinct.per_page);
         config
+    }
+
+    /// Check the settings a request would only trip over later: the default operator of each
+    /// filter, the targets of the operator aliases, the delimiter and separator, the time zone and
+    /// the filter date patterns.
+    ///
+    /// A bad setting never widens a query: the filter that meets it answers
+    /// [`Error::Configuration`](crate::Error::Configuration). Call this when the application boots
+    /// to find it before a request does.
+    ///
+    /// # Errors
+    /// [`Error::Configuration`](crate::Error::Configuration) naming the first bad setting.
+    pub fn validate(&self) -> crate::Result<()> {
+        use crate::{AdvancedFilter, Error, date_formats};
+        use php_dates::PhpDatePattern;
+
+        if self.delimiter() == self.separator() {
+            return Err(Error::configuration(
+                "filters.delimiter and filters.separator must differ.",
+            ));
+        }
+        let filters = [
+            AdvancedFilter::string(),
+            AdvancedFilter::number(),
+            AdvancedFilter::date(),
+            AdvancedFilter::date_time(),
+            AdvancedFilter::select(),
+        ];
+        for filter in &filters {
+            filter.clone().config(self.clone()).default_operator()?;
+        }
+        for (alias, target) in &self.filters.operator_aliases {
+            let target = target.to_lowercase();
+            if !target.is_empty()
+                && !filters
+                    .iter()
+                    .any(|filter| filter.operators().contains(&target.as_str()))
+            {
+                return Err(Error::configuration(format!(
+                    "filters.operator_aliases: \"{alias}\" points to \"{target}\", which no filter has."
+                )));
+            }
+        }
+        if laravel::time::Timestamp::now()
+            .in_tz(self.timezone())
+            .is_err()
+        {
+            return Err(Error::configuration(format!(
+                "Unknown timezone \"{}\".",
+                self.timezone()
+            )));
+        }
+        for kind in [
+            date_formats::Kind::Date,
+            date_formats::Kind::DateTime,
+            date_formats::Kind::Month,
+        ] {
+            let format = date_formats::format(self, kind, date_formats::Purpose::Filter, None)?;
+            PhpDatePattern::compile_strict(&format)?;
+        }
+        Ok(())
     }
 
     /// The configuration the application registered with [`service_provider`](crate::service_provider),

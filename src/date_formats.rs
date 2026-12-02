@@ -12,7 +12,7 @@ pub use php_dates::formats::{Kind, Purpose};
 /// `dates.date_format_solo` / `dates.date_format`, then `fallback` or the built-in default.
 ///
 /// # Errors
-/// [`crate::Error::InvalidArgument`] for an empty pattern.
+/// [`crate::Error::Configuration`] for an empty pattern.
 pub fn format(
     config: &Config,
     kind: Kind,
@@ -30,7 +30,7 @@ pub fn format(
 /// The shared contract for the frontend: pass the JSON to `configureUtilsDates()`.
 ///
 /// # Errors
-/// [`crate::Error::InvalidArgument`] for a pattern Day.js cannot express.
+/// [`crate::Error::Configuration`] for a pattern Day.js cannot express.
 pub fn frontend_config(config: &Config) -> Result<Value> {
     Ok(php_dates::formats::frontend_config(&config.dates)?)
 }

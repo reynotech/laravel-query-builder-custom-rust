@@ -65,6 +65,11 @@ impl BooleanFilterExpression {
         let Some(payload) = value.as_str().and_then(|text| text.strip_prefix(PREFIX)) else {
             return Ok(None);
         };
+        // Checked before decoding, so an oversized payload costs nothing.
+        let limit = Limits::from(config).payload;
+        if payload.len() > crate::spatie_v2::encoded_length(limit) {
+            return Err(too_large(limit));
+        }
         let json = URL_SAFE_NO_PAD
             .decode(payload.trim_end_matches('='))
             .ok()
@@ -82,16 +87,17 @@ impl BooleanFilterExpression {
         let parsed;
         let payload = if let Value::String(text) = payload {
             if text.len() > limits.payload {
-                return Err(Error::argument(format!(
-                    "Boolean filter expression payloads may not exceed {} bytes.",
-                    limits.payload
-                )));
+                return Err(too_large(limits.payload));
             }
             parsed = serde_json::from_str::<Value>(text).map_err(|_| {
                 Error::argument("The boolean filter expression must be valid JSON.")
             })?;
             &parsed
         } else {
+            // An object is held to the same size as its JSON text.
+            if payload.to_string().len() > limits.payload {
+                return Err(too_large(limits.payload));
+            }
             payload
         };
         let Value::Object(root) = payload else {
@@ -104,6 +110,12 @@ impl BooleanFilterExpression {
             root: normalize_node(root, 1, &mut conditions, &limits)?,
         })
     }
+}
+
+fn too_large(limit: usize) -> Error {
+    Error::argument(format!(
+        "Boolean filter expression payloads may not exceed {limit} bytes."
+    ))
 }
 
 struct Limits {

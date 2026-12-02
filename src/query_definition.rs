@@ -60,6 +60,9 @@ pub struct Field<M> {
     internal: Option<String>,
     filter: FieldFilter<M>,
     sort: FieldSort<M>,
+    /// `None` until [`Field::distinct_values`]: then a column filter lists them, a callback does not.
+    distinct: Option<bool>,
+    value_delimiter: Option<String>,
 }
 
 impl<M> Clone for Field<M> {
@@ -69,6 +72,8 @@ impl<M> Clone for Field<M> {
             internal: self.internal.clone(),
             filter: self.filter.clone(),
             sort: self.sort.clone(),
+            distinct: self.distinct,
+            value_delimiter: self.value_delimiter.clone(),
         }
     }
 }
@@ -81,6 +86,8 @@ impl<M: 'static> Field<M> {
             internal: None,
             filter: FieldFilter::Default,
             sort: FieldSort::No,
+            distinct: None,
+            value_delimiter: None,
         }
     }
 
@@ -146,6 +153,29 @@ impl<M: 'static> Field<M> {
         self
     }
 
+    /// Whether [`DistinctValues`](crate::DistinctValues) may list the values of this field.
+    ///
+    /// A field with a column filter allows it unless told otherwise. A [`callback_filter`](Self::callback_filter)
+    /// does not: its name need not be a column, and the callback may restrict what a client sees.
+    /// Allowing it lists the column of the field's internal name.
+    pub fn distinct_values(mut self, allowed: bool) -> Self {
+        self.distinct = Some(allowed);
+        self
+    }
+
+    /// How the query builder splits the value of a [`callback_filter`](Self::callback_filter) into a
+    /// list, instead of `spatie_query_builder::Config::delimiter` (`,`). The PHP trait sets `|`.
+    /// An empty one hands the callback the whole value. Other filters split on `filters.separator`.
+    pub fn value_delimiter(mut self, delimiter: impl Into<String>) -> Self {
+        self.value_delimiter = Some(delimiter.into());
+        self
+    }
+
+    fn lists_distinct_values(&self) -> bool {
+        self.distinct
+            .unwrap_or(!matches!(self.filter, FieldFilter::Callback(_)))
+    }
+
     /// The public name.
     pub fn name(&self) -> &str {
         &self.name
@@ -159,11 +189,16 @@ impl<M: 'static> Field<M> {
                 .allowed_as(&self.name, internal),
             FieldFilter::Advanced(filter) => filter
                 .clone()
-                .config(Arc::clone(config))
+                .inherit(config)
                 .allowed_as(&self.name, internal),
             FieldFilter::Callback(callback) => {
                 let callback = Arc::clone(callback);
-                AllowedFilter::callback(&self.name, move |query, value| callback(query, value))
+                let filter =
+                    AllowedFilter::callback(&self.name, move |query, value| callback(query, value));
+                match &self.value_delimiter {
+                    Some(delimiter) => filter.delimiter(delimiter),
+                    None => filter,
+                }
             }
         }
     }
@@ -306,8 +341,7 @@ impl<M: 'static> QueryDefinition<M> {
                 .iter()
                 .filter(|field| !field.is_empty())
                 .map(|field| {
-                    let field = Field::new(field)
-                        .filter(addon.filter.filter().config(Arc::clone(&self.config)));
+                    let field = Field::new(field).filter(addon.filter.filter());
                     if addon.sort { field.sortable() } else { field }
                 })
                 .collect();
@@ -328,7 +362,7 @@ impl<M: 'static> QueryDefinition<M> {
             Addons::Names(names) => {
                 for name in names {
                     let Some((_, group)) = all.iter().find(|(existing, _)| existing == name) else {
-                        return Err(Error::argument(format!("Unknown addon [{name}].")));
+                        return Err(Error::configuration(format!("Unknown addon [{name}].")));
                     };
                     fields.extend(group.iter().cloned());
                 }
@@ -342,7 +376,7 @@ impl<M: 'static> QueryDefinition<M> {
     /// A later field of the same name replaces an earlier one, as `array_merge` does.
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for an unknown addon.
+    /// [`Error::Configuration`] for an unknown addon.
     pub fn build(&self, addons: impl Into<Addons>) -> Result<Definition<M>> {
         let fields = self.selected(&addons.into())?;
         let mut unique: Vec<Field<M>> = vec![];
@@ -365,11 +399,25 @@ impl<M: 'static> QueryDefinition<M> {
         })
     }
 
+    /// The column whose values a distinct request for `name` may list, with the chosen addons.
+    pub(crate) fn distinct_column(&self, name: &str, addons: &Addons) -> Result<Option<String>> {
+        // As `build`: a later field of the same name replaces an earlier one.
+        Ok(self
+            .selected(addons)?
+            .into_iter()
+            .rev()
+            .find(|field| field.name == name)
+            .filter(Field::lists_distinct_values)
+            .map(|field| field.internal.unwrap_or(field.name)))
+    }
+
     /// The internal column a public filter name stands for, over every addon; `None` when the
     /// name is not an allowed filter (`getQueryDefinitionInternalName`).
     ///
+    /// This does not check what a request may see: it covers every addon.
+    ///
     /// # Errors
-    /// [`Error::InvalidArgument`] never for `All`; kept for symmetry with [`Self::build`].
+    /// None for `All`; the `Result` is kept for symmetry with [`Self::build`].
     pub fn internal_name(&self, name: &str) -> Result<Option<String>> {
         Ok(self
             .selected(&Addons::All)?
@@ -428,7 +476,7 @@ pub trait HasQueryDefinition: laravel::model::Model {
     /// chosen addons: `"*"`, none (`Addons::none()` or `""`) or names (`"dates, extra"`).
     ///
     /// # Errors
-    /// [`Error::InvalidArgument`] for an unknown addon.
+    /// [`Error::Configuration`] for an unknown addon.
     fn table_query_definition_filters(addons: impl Into<Addons>) -> Result<FiltersAndSorts<Self>> {
         let Definition { filters, sorts } = Self::definition().build(addons)?;
         Ok((filters, sorts))
