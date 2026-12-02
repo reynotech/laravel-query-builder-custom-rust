@@ -622,6 +622,14 @@ async fn the_dist_endpoint_validates_its_field_and_follows_the_configured_keys()
         .unwrap()
         .unwrap();
     assert_eq!(page.data, [json!("archived")]);
+    // The configured page size of 1 applies when the caller gives none.
+    let paged = configured
+        .paginate(Client::query(), &json!({"field": "status"}), None)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(paged.data, [json!("active")]);
+    assert!(paged.next_cursor.is_some());
 }
 
 #[laravel::test(app = common::app)]

@@ -325,7 +325,7 @@ if let Some(page) = distinct.paginate(Client::query(), &request_data, None).awai
 ## Remote select
 
 `RemoteSelect` builds the payload remote async selects consume. It does not register routes. It reads only `search` and
-`page` from the request; search, label and value columns are declared by your code. An empty column name is rejected with a 400, as in PHP.
+`page` from the request; search, label and value columns are declared by your code. An empty column name is rejected, as in PHP (here it answers 400).
 
 ```rust
 use query_builder_custom::{RemoteSelect, RemoteSelectRequest};
