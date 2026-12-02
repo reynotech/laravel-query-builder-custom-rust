@@ -1,11 +1,12 @@
 //! Builds the payload remote async selects consume, without owning routes.
 //! Columns are supplied by application code, never read from the request.
 
-use crate::{Error, Result, filters::like_pattern, selectable::Selectable};
+use crate::selectable::Selectable;
 use laravel::{
     db::{self, Builder, col},
     model::Model,
 };
+use query_builder_filters::{Error, Result, like_pattern};
 use serde::Serialize;
 use serde_json::Value;
 

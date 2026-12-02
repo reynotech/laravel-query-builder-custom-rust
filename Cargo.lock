@@ -2731,15 +2731,37 @@ dependencies = [
 name = "reynotech-laravel-query-builder-custom"
 version = "0.1.0"
 dependencies = [
+ "laravel-rust",
+ "reynotech-laravel-query-builder-custom-filters",
+ "reynotech-laravel-query-builder-custom-select",
+ "serde_json",
+ "spatie-laravel-package-tools",
+ "spatie-laravel-query-builder",
+ "tokio",
+]
+
+[[package]]
+name = "reynotech-laravel-query-builder-custom-filters"
+version = "0.1.0"
+dependencies = [
  "base64 0.22.1",
  "laravel-rust",
  "php-dates",
  "serde",
  "serde_json",
- "spatie-laravel-package-tools",
  "spatie-laravel-query-builder",
  "thiserror",
- "tokio",
+]
+
+[[package]]
+name = "reynotech-laravel-query-builder-custom-select"
+version = "0.1.0"
+dependencies = [
+ "laravel-rust",
+ "reynotech-laravel-query-builder-custom-filters",
+ "serde",
+ "serde_json",
+ "spatie-laravel-query-builder",
 ]
 
 [[package]]

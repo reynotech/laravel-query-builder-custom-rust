@@ -16,8 +16,6 @@ pub struct Config {
     pub dates: DateConfig,
     /// Filter settings.
     pub filters: Filters,
-    /// Distinct values endpoint settings.
-    pub distinct: Distinct,
     /// Query definition settings.
     pub has_query_definition: HasQueryDefinitionConfig,
     /// Fixes "today" for relative date presets in tests. Not read from files.
@@ -185,53 +183,6 @@ pub enum FilterKind {
     Select,
 }
 
-/// `distinct`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Distinct {
-    /// Request parameter names.
-    pub request_keys: DistinctKeys,
-    /// Values per page of the cursor endpoint.
-    pub per_page: u64,
-    /// The filter that reads the search text.
-    pub default_filterer: FilterKind,
-    /// What the values are ordered by: `value`, the selected column.
-    pub order_by: String,
-}
-
-impl Default for Distinct {
-    fn default() -> Self {
-        Self {
-            request_keys: DistinctKeys::default(),
-            per_page: 50,
-            default_filterer: FilterKind::String,
-            order_by: "value".into(),
-        }
-    }
-}
-
-/// `distinct.request_keys`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(default)]
-pub struct DistinctKeys {
-    /// The allowed filter name to list values of.
-    pub field: String,
-    /// The search text.
-    pub filter: String,
-    /// The cursor.
-    pub cursor: String,
-}
-
-impl Default for DistinctKeys {
-    fn default() -> Self {
-        Self {
-            field: "_dist".into(),
-            filter: "_fdist".into(),
-            cursor: "_dcur".into(),
-        }
-    }
-}
-
 /// `has_query_definition`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -285,7 +236,7 @@ impl Config {
     /// Read `QUERY_BUILDER_CUSTOM_*` defaults with Laravel's validated environment reader.
     ///
     /// Variables that are missing, empty or invalid keep the defaults of [`Config::default`]. Operator aliases,
-    /// the addons of `has_query_definition` and the filter kind of the distinct endpoint have no variable: set
+    /// the addons of `has_query_definition` have no variable: set
     /// them in code.
     ///
     /// | Setting | Variable |
@@ -297,7 +248,6 @@ impl Config {
     /// | `dates.{date,date_time,month}` | `..._DATE_FORMAT`, `..._DATETIME_FORMAT`, `..._MONTH_FORMAT` |
     /// | `dates.value.*` and `dates.filter.*` | `..._{DATE,DATETIME,MONTH}_VALUE_FORMAT` and `..._{DATE,DATETIME,MONTH}_FILTER_FORMAT` |
     /// | `app.timezone`, `dates.date_format_solo`, `dates.date_format` (legacy) | `..._TIMEZONE`, `..._APP_DATE_FORMAT_SOLO`, `..._APP_DATE_FORMAT` |
-    /// | `distinct.*` | `..._DISTINCT_{FIELD_KEY,FILTER_KEY,CURSOR_KEY,PER_PAGE,ORDER_BY}` |
     pub fn from_env(env: &laravel::config::Env) -> Self {
         const P: &str = "QUERY_BUILDER_CUSTOM_";
         let key = |name: &str| format!("{P}{name}");
@@ -366,24 +316,10 @@ impl Config {
             }
         }
 
-        let distinct = &mut config.distinct;
-        for (name, slot) in [
-            ("DISTINCT_FIELD_KEY", &mut distinct.request_keys.field),
-            ("DISTINCT_FILTER_KEY", &mut distinct.request_keys.filter),
-            ("DISTINCT_CURSOR_KEY", &mut distinct.request_keys.cursor),
-            ("DISTINCT_ORDER_BY", &mut distinct.order_by),
-        ] {
-            if let Some(value) = text(name) {
-                *slot = value;
-            }
-        }
-        distinct.per_page = env
-            .get(&key("DISTINCT_PER_PAGE"))
-            .unwrap_or(distinct.per_page);
         config
     }
 
-    /// The configuration the application registered with [`service_provider`](crate::service_provider),
+    /// The configuration the application registered with the package's service provider,
     /// after the application's own overrides; the defaults when the provider was not added or when called
     /// outside the application's context (a plain unit test, a task spawned with `tokio::spawn`).
     #[must_use]

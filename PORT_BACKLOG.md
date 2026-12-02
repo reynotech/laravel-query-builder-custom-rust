@@ -6,7 +6,7 @@ with every change to the port.
 
 **Legend:** done and tested · partial · pending · not ported (reason given)
 
-Tests: 53 integration tests in the main crate on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
+Tests: 54 integration tests in the facade crate, run on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
 [`php-dates`](https://github.com/reynotech/php-dates-rust), with 22 tests and a PHP 8.5 oracle.
 
 ## Next up
@@ -14,11 +14,20 @@ Tests: 53 integration tests in the main crate on MySQL 8.4 (`quay start tenancy-
 - **Casts** (`DateCast`, `DateTimeCast`, `MongoDateCast`, `MongoDateTimeCast`): developed outside this crate, because they
   store attributes and do not query them. `../laravel-casts` holds `DateCast` and `DateTimeCast` (`Parsed` / `MonthYear`) on
   top of `php-dates`, is tested on MySQL and is not published. The Mongo casts are not ported.
-- **Workspace split** (`filters`, `select`, `dates`, a facade): not done, and not recommended yet. `Config` is already
-  nested by section, `php-dates` is already its own crate, and `Error` and `Config` are shared by the filters and by the
-  select helpers, so a split needs a fifth core crate for little gain. Revisit when someone needs `select` without the
-  filters.
-- **Not a git repository yet.**
+- **Not published and no GitHub repository yet.** All three crates have `publish = false`.
+
+## Layout
+
+A workspace of three crates, split by responsibility:
+
+| Crate | Holds |
+|---|---|
+| `reynotech-laravel-query-builder-custom` (facade) | Re-exports both crates and `service_provider()`. The integration tests live here. |
+| `…-filters` (`crates/filters`) | `AdvancedFilter`, boolean expressions, the spatie v2 adapter, `HasQueryDefinition`, `Config`, `Error`, `date_formats`. |
+| `…-select` (`crates/select`) | `DistinctValues`, `RemoteSelect`, `Selectable`, `DistinctConfig`. Depends on the filters crate. |
+
+The date engine is the separate `php-dates` crate and the casts are `../laravel-casts`. `Config` is split by section:
+`Config` (filters, dates, definitions) and `DistinctConfig`, each with its own `from_env` and `from_app`.
 
 ## Port status
 

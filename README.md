@@ -15,6 +15,19 @@ for [Laravel for Rust](https://laravel.com/rust). It extends
 Every filter turns a request value into one typed `Condition` of the framework's query builder. There is no SQL text
 and no `whereRaw`: column names are quoted by the query builder, values are bound parameters.
 
+## Crates
+
+The port is a workspace of three crates. Most applications depend on the first, which re-exports the other two and
+holds the service provider.
+
+| Crate | Library | What it holds |
+|---|---|---|
+| `reynotech-laravel-query-builder-custom` | `query_builder_custom` | The facade: re-exports both crates and `service_provider()`. |
+| `reynotech-laravel-query-builder-custom-filters` | `query_builder_filters` | The core: filters, boolean expressions, the spatie v2 adapter, query definitions, `Config`, `Error`. |
+| `reynotech-laravel-query-builder-custom-select` | `query_builder_select` | Distinct values, remote select, selectable models, `DistinctConfig`. Depends on the filters crate. |
+
+Dates are the separate [`php-dates`](https://crates.io/crates/php-dates) crate.
+
 ## Requirements
 
 - Rust 1.99 or later (edition 2024)
@@ -139,7 +152,8 @@ to a set the API owns; any other value is a 400.
 ### Service provider
 
 The package is defined once with [`spatie-laravel-package-tools`](https://crates.io/crates/spatie-laravel-package-tools).
-Add its provider and it registers a `Config` section built from the environment:
+Add its provider and it registers two configuration sections built from the environment: `Config` (filters, dates,
+definitions) and `DistinctConfig` (the distinct values endpoint):
 
 ```rust
 use query_builder_custom::{Config, service_provider};
@@ -157,8 +171,9 @@ let app = laravel::Application::configure()
 let filter = AdvancedFilter::string().config(Config::from_app());
 ```
 
-`Config::from_env` reads these variables; a missing, empty or invalid one keeps the default (an invalid value is also
-reported by the application at startup). Operator aliases and addons have no variable: set them in code.
+`Config::from_env` and `DistinctConfig::from_env` read these variables; a missing, empty or invalid one keeps the
+default (an invalid value is also reported by the application at startup). Operator aliases and addons have no
+variable: set them in code.
 
 | Setting | Variable (prefix `QUERY_BUILDER_CUSTOM_`) |
 |---|---|
@@ -169,7 +184,7 @@ reported by the application at startup). Operator aliases and addons have no var
 | `dates.{date,date_time,month}` | `DATE_FORMAT`, `DATETIME_FORMAT`, `MONTH_FORMAT` |
 | `dates.value.*`, `dates.filter.*` | `{DATE,DATETIME,MONTH}_VALUE_FORMAT`, `{DATE,DATETIME,MONTH}_FILTER_FORMAT` |
 | `app.timezone`, `dates.date_format_solo`, `dates.date_format` (legacy) | `TIMEZONE`, `APP_DATE_FORMAT_SOLO`, `APP_DATE_FORMAT` |
-| `distinct.*` | `DISTINCT_{FIELD_KEY,FILTER_KEY,CURSOR_KEY,PER_PAGE,ORDER_BY}` |
+| `DistinctConfig`: `request_keys.*`, `per_page`, `order_by` | `DISTINCT_{FIELD_KEY,FILTER_KEY,CURSOR_KEY,PER_PAGE,ORDER_BY}` |
 
 ### Without the provider
 
@@ -195,7 +210,7 @@ let filter = AdvancedFilter::string().config(config);
 | `filters.spatie_v2.enabled` | `false` |
 | `filters.boolean_expressions.*` | operator `expr`, 65536 bytes, depth 4, 25 conditions, 100 values, 2000 bytes per value |
 | `dates.*` (with the legacy `dates.date_format_solo`, `dates.date_format`), `app.timezone` | see [Date formats](#date-formats) |
-| `distinct.*` | keys `_dist`, `_fdist`, `_dcur`, 50 per page, order by `value`, string filterer |
+| `DistinctConfig` | keys `_dist`, `_fdist`, `_dcur`, 50 per page, order by `value`, string filterer |
 | `has_query_definition.addons` | `dates`: `created_at` and `updated_at`, date filter, sortable |
 
 ## The `filter[field|op]` contract and boolean expressions
@@ -319,8 +334,9 @@ if let Some(page) = distinct.paginate(Client::query(), &request_data, None).awai
 }
 ```
 
-`.filterer(AdvancedFilter)` changes the filter that reads the search text. Values are read as text, and order by
-`value`.
+`.filterer(AdvancedFilter)` changes the filter that reads the search text, `.config(Config)` the configuration that
+filter uses, and `.settings(DistinctConfig)` the request keys, the page size and the order (`DistinctConfig::from_app()`
+reads the registered one). Values are read as text, and order by `value`.
 
 ## Remote select
 
