@@ -1,0 +1,32 @@
+[package]
+name = "reynotech-laravel-query-builder-custom"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "MIT"
+description = "Advanced string, number, date and select filters, boolean expressions and select helpers on top of spatie-laravel-query-builder (port of reynotech/laravel-query-builder-custom)"
+authors = ["ReynoTECH"]
+repository = "https://github.com/reynotech/laravel-query-builder-custom-rust"
+publish = false
+readme = "README.md"
+
+[lib]
+name = "query_builder_custom"
+
+[dependencies]
+# spatie-laravel-query-builder 0.1.0 requires exactly laravel-rust 0.1.0.
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
+spatie-laravel-query-builder = "0.1.0"
+spatie-laravel-package-tools = "0.1.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+thiserror = "2"
+base64 = "0.22"
+php-dates = "0.2.0"
+
+[dev-dependencies]
+laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-mysql"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+
+[lints.rust]
+unsafe_code = "forbid"
