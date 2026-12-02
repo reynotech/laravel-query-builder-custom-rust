@@ -6,7 +6,7 @@ with every change to the port.
 
 **Legend:** done and tested · partial · pending · not ported (reason given)
 
-Tests: 53 integration tests in the main crate on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
+Tests: 59 integration tests in the main crate on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
 [`php-dates`](https://github.com/reynotech/php-dates-rust), with 22 tests and a PHP 8.5 oracle.
 
 ## Next up
@@ -37,7 +37,7 @@ Tests: 53 integration tests in the main crate on MySQL 8.4 (`quay start tenancy-
 | done | PHP date patterns | `php_dates::PhpDatePattern` | Every token of `format()` and `createFromFormat()`, tested against PHP 8.5. Filters read patterns with `compile_strict` and require the text to read back identically. |
 | partial | `Traits/HasQueryDefinition` | `HasQueryDefinition` (trait on the model), `QueryDefinition`, `Field`, `Addons` | `Client::table_query_definition_filters("*")` returns `(filters, sorts)`. `queryFilters` + `queryAddons` + default addons from config. The array form (`queryDefinition()`, `tableQueryDefinitionAll`, `processFilters`) is not ported. |
 | partial | `Traits/Builders/DistinctValuesQueryBuilder` | `DistinctValues` | Page-based and cursor endpoints. Values are text. The value alias is fixed. |
-| done | `RemoteSelect` | `RemoteSelect`, `RemoteSelectRequest` | Search columns, page, selector. |
+| done | `RemoteSelect` | `RemoteSelect`, `RemoteSelectRequest` | Search columns (an empty one is rejected, as in PHP), page, selector. |
 | done | `Traits/Selectable/*`, builder macros | `Selectable`, `selectable::*`, `SelectableQuery` | A trait replaces method-name lookup; `Client::query().to_select(..)` mirrors the builder macros. |
 | not ported | `Casts/*` | crate [`laravel-casts`](https://crates.io/crates/laravel-casts) | Separate crate. `DateCast`, `DateTimeCast` done there; Mongo casts not ported. |
 | done | `QueryBuilderCustomServiceProvider` | `service_provider()`, `Config::from_env`, `Config::from_app` | Built with spatie-laravel-package-tools 0.1.2. `Config` is nested, so it is built with `.config(..)` instead of `#[derive(Section)]`, as that crate's usage guide advises for custom types. |

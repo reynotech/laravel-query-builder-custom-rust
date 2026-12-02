@@ -6,7 +6,8 @@ use common::*;
 use laravel::model::model;
 use query_builder_custom::{
     Addons, AdvancedFilter, Config, DistinctValues, Error, Field, HasQueryDefinition,
-    QueryDefinition, RemoteSelect, RemoteSelectRequest, Selectable, SelectableQuery, selectable,
+    QueryDefinition, RemoteSelect, RemoteSelectPage, RemoteSelectRequest, Selectable,
+    SelectableQuery, selectable,
 };
 use serde_json::{Value, json};
 use spatie_query_builder::{QueryBuilder, QueryBuilderRequest};
@@ -414,6 +415,250 @@ async fn selectable_helpers_shape_models_for_selects() {
         (true, 2, 2, 2)
     );
     let _ = Config::default();
+}
+
+#[laravel::test(app = common::app)]
+async fn remote_select_rejects_empty_search_columns() {
+    prepare().await;
+    let request = RemoteSelectRequest::from_value(&json!({}));
+    let error = RemoteSelect::new(&["name", ""])
+        .paginate(Client::query(), &request)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::InvalidArgument(_)));
+    assert_eq!(
+        error.to_string(),
+        "Remote select search columns must be non-empty strings."
+    );
+    assert!(
+        RemoteSelect::new(&[""])
+            .paginate_selectable(Client::query(), &request)
+            .await
+            .is_err()
+    );
+}
+
+#[laravel::test(app = common::app)]
+async fn remote_select_returns_an_empty_page_for_the_requested_page() {
+    prepare().await;
+    let select = RemoteSelect::new(&[])
+        .per_page(10)
+        .label_value("display_name", "uuid");
+    // No search columns: the search text is ignored and nothing narrows the query.
+    let page = select
+        .paginate(
+            Client::query().filter(Client::id.eq(0)),
+            &RemoteSelectRequest::from_value(&json!({"page": 3, "search": "anything"})),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&page).unwrap(),
+        json!({"data": [], "current_page": 3, "has_more": false, "per_page": 10})
+    );
+}
+
+#[laravel::test(app = common::app)]
+async fn remote_select_reads_labels_and_values_from_serialized_columns_and_the_default_selector() {
+    prepare().await;
+    let by_default = RemoteSelect::new(&["name"]).per_page(1);
+    let request = RemoteSelectRequest::from_value(&json!({"search": "   "}));
+    // A blank search is trimmed to nothing and does not filter; label is `name`, value is `id`.
+    let page = by_default
+        .paginate(Client::query().order_by(Client::id.asc()), &request)
+        .await
+        .unwrap();
+    assert_eq!(page.data[0].label, json!("Norte Componentes"));
+    assert_eq!(page.data[0].value, json!(1));
+    assert!(page.has_more);
+    // A key the item does not have reads as null, as `data_get` does.
+    let missing = RemoteSelect::new(&["name"])
+        .per_page(1)
+        .label_value("missing", "code")
+        .paginate(Client::query().order_by(Client::id.asc()), &request)
+        .await
+        .unwrap();
+    assert_eq!(missing.data[0].label, Value::Null);
+    assert_eq!(missing.data[0].value, json!("north"));
+    // `paginate_selectable` without `.selector(..)` reads `selector()` (`{id, name}`).
+    let selectable = by_default
+        .paginate_selectable(Client::query().order_by(Client::id.asc()), &request)
+        .await
+        .unwrap();
+    assert_eq!(selectable.data[0].label, json!("Norte Componentes"));
+    assert_eq!(selectable.data[0].value, json!(1));
+    // A page of zero is read as the first.
+    let zero = RemoteSelectRequest::from_value(&json!({"page": 0, "search": "norte"}));
+    assert_eq!(
+        by_default
+            .paginate(Client::query().order_by(Client::id.asc()), &zero)
+            .await
+            .unwrap()
+            .current_page,
+        1
+    );
+}
+
+#[laravel::test(app = common::app)]
+async fn distinct_values_use_a_custom_filterer_and_the_pre_query() {
+    prepare().await;
+    let d = definition();
+    let request = |search: &str| RemoteSelectRequest {
+        search: search.into(),
+        page: 1,
+    };
+    let values = |page: RemoteSelectPage| -> Vec<Value> {
+        page.data.into_iter().map(|option| option.value).collect()
+    };
+    // The default filterer is the string filter: `act` contains-matches `active`.
+    let contains = DistinctValues::new(&d)
+        .select_paginate(Client::query(), &request("act"), "status", None)
+        .await
+        .unwrap();
+    assert_eq!(values(contains), [json!("active")]);
+    // The select filter compares for equality, so a part of a value finds nothing.
+    let exact = DistinctValues::new(&d).filterer(AdvancedFilter::select());
+    let partial = exact
+        .select_paginate(Client::query(), &request("act"), "status", None)
+        .await
+        .unwrap();
+    assert!(partial.data.is_empty());
+    let whole = exact
+        .select_paginate(Client::query(), &request("active"), "status", None)
+        .await
+        .unwrap();
+    assert_eq!(values(whole), [json!("active")]);
+    // The operator and the list of values come with the search text: `in|a,b`.
+    let listed = DistinctValues::new(&d)
+        .select_paginate(
+            Client::query(),
+            &request("in|active,paused"),
+            "status",
+            None,
+        )
+        .await
+        .unwrap();
+    assert_eq!(values(listed), [json!("active"), json!("paused")]);
+    // `pre_query` narrows the values on the page endpoint too, so the null value is gone.
+    let narrowed = DistinctValues::new(&d)
+        .pre_query(|query| query.filter(Client::status.is_not_null()))
+        .select_paginate(Client::query(), &request(""), "status", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        values(narrowed),
+        [json!("active"), json!("archived"), json!("paused")]
+    );
+    // `zzz|active` has no operator: it is text typed in the box, searched whole, so it finds nothing.
+    let text = DistinctValues::new(&d)
+        .select_paginate(Client::query(), &request("zzz|active"), "status", None)
+        .await
+        .unwrap();
+    assert!(text.data.is_empty());
+}
+
+#[laravel::test(app = common::app)]
+async fn the_dist_endpoint_validates_its_field_and_follows_the_configured_keys() {
+    prepare().await;
+    let d = definition();
+    let distinct =
+        DistinctValues::new(&d).pre_query(|query| query.filter(Client::status.is_not_null()));
+    // An empty or null `_dist` is "not asked"; any other type is a 400.
+    for request in [json!({"_dist": ""}), json!({"_dist": null})] {
+        assert!(
+            distinct
+                .paginate(Client::query(), &request, None)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    let error = distinct
+        .paginate(Client::query(), &json!({"_dist": 7}), None)
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "Invalid distinct field.");
+    assert_eq!(error.status(), 400);
+    // The second page links back to the first.
+    let first = distinct
+        .paginate(Client::query(), &json!({"_dist": "status"}), Some(1))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(first.prev_cursor, None);
+    let second = distinct
+        .paginate(
+            Client::query(),
+            &json!({"_dist": "status", "_dcur": first.next_cursor.clone().unwrap()}),
+            Some(1),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(second.data, [json!("archived")]);
+    assert!(second.prev_cursor.is_some());
+    // Other request keys and page size come from the configuration.
+    let mut config = Config::default();
+    config.distinct.request_keys.field = "field".into();
+    config.distinct.request_keys.filter = "search".into();
+    config.distinct.per_page = 1;
+    let configured = DistinctValues::new(&d)
+        .config(config)
+        .pre_query(|query| query.filter(Client::status.is_not_null()));
+    assert!(
+        configured
+            .paginate(Client::query(), &json!({"_dist": "status"}), None)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let page = configured
+        .paginate(
+            Client::query(),
+            &json!({"field": "status", "search": "ar"}),
+            None,
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.data, [json!("archived")]);
+}
+
+#[laravel::test(app = common::app)]
+async fn selectable_helpers_handle_empty_input_and_defaults() {
+    prepare().await;
+    assert!(selectable::to_select::<Client>(&[], Some("foo")).is_empty());
+    assert!(selectable::to_select_single::<Client>(&[], None).is_empty());
+    assert!(selectable::to_select_single::<Client>(&[], Some("foo")).is_empty());
+    assert!(selectable::to_data_content::<Client>(&[]).is_empty());
+    // A model that only implements `selector`: `selector_single` falls back to it and there is no content.
+    struct Plain;
+    impl Selectable for Plain {
+        fn selector(&self, kind: Option<&str>) -> Value {
+            json!({ "kind": kind })
+        }
+    }
+    assert_eq!(
+        selectable::to_select_single(&[Plain], Some("x")),
+        [json!({"kind": "x"})]
+    );
+    assert!(selectable::to_data_content(&[Plain]).is_empty());
+    // Empty page past the end, and zero reads as 1; the payload keeps the PHP keys.
+    let past = selectable::to_select_paginate(Client::query().order_by(Client::id.asc()), 2, 9)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&past).unwrap(),
+        json!({"data": [], "has_more": false, "per_page": 2, "current_page": 9})
+    );
+    let zero = selectable::to_select_paginate(Client::query().order_by(Client::id.asc()), 0, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        (zero.per_page, zero.current_page, zero.data.len()),
+        (1, 1, 1)
+    );
+    assert!(zero.has_more);
 }
 
 impl HasQueryDefinition for Client {

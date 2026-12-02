@@ -62,7 +62,7 @@ pub struct SelectPage {
 /// `Model::query()->toSelectPaginate($perPage)` for an explicit page.
 ///
 /// # Errors
-/// [`crate::Error::InvalidArgument`] for a zero page size, or the database error.
+/// The database error. A page size or page of zero is read as 1.
 pub async fn to_select_paginate<M: Model + Selectable>(
     query: Builder<M>,
     per_page: u64,

@@ -115,7 +115,7 @@ impl<'a> RemoteSelect<'a> {
     /// Search, paginate and map a model query; each model is read as its serialized form.
     ///
     /// # Errors
-    /// The database error.
+    /// [`Error::InvalidArgument`] for an empty search column; the database error.
     pub async fn paginate<M: Model + Serialize>(
         &self,
         query: Builder<M>,
@@ -130,7 +130,7 @@ impl<'a> RemoteSelect<'a> {
     /// As [`Self::paginate`], reading each item from [`Selectable`] (see [`Self::selector`]).
     ///
     /// # Errors
-    /// The database error.
+    /// [`Error::InvalidArgument`] for an empty search column; the database error.
     pub async fn paginate_selectable<M: Model + Selectable>(
         &self,
         query: Builder<M>,
@@ -147,6 +147,11 @@ impl<'a> RemoteSelect<'a> {
         request: &RemoteSelectRequest,
         read: impl Fn(&M) -> Value,
     ) -> Result<RemoteSelectPage> {
+        if self.search_columns.iter().any(|column| column.is_empty()) {
+            return Err(Error::argument(
+                "Remote select search columns must be non-empty strings.",
+            ));
+        }
         let query = if request.search.is_empty() || self.search_columns.is_empty() {
             query
         } else {
