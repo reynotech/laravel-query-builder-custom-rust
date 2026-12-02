@@ -6,7 +6,7 @@ with every change to the port.
 
 **Legend:** done and tested · partial · pending · not ported (reason given)
 
-Tests: 60 integration tests in the main crate (62 with the features `casts` and `schemaless`) on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
+Tests: 60 integration tests in the main crate (66 with the features `casts` and `schemaless`) on MySQL 8.4 (`quay start tenancy-mysql`). The date engine has its own crate,
 [`php-dates`](https://github.com/reynotech/php-dates-rust), with 22 tests and a PHP 8.5 oracle.
 
 ## Next up
@@ -15,7 +15,9 @@ Tests: 60 integration tests in the main crate (62 with the features `casts` and 
   [`laravel-casts`](https://crates.io/crates/laravel-casts) 0.1.0 ([repository](https://github.com/reynotech/laravel-casts-rust)),
   on top of `php-dates`. `DateCast` and `DateTimeCast` are done; the Mongo casts are not ported. The `casts` feature
   re-exports it and the service provider configures it from `Config::dates` at boot. The `schemaless` feature re-exports
-  `laravel-schemaless-attributes`. Both are tested in `tests/integrations.rs`.
+  `laravel-schemaless-attributes`. Both are tested in `tests/integrations.rs`. Beyond the PHP package, `Field::column` picks a filter from the
+  column type (`DateCast` is whole days, `DateTimeCast` date and time, a cast with its own pattern reads that pattern)
+  and `Field::schemaless` allows dot-notation filters on the keys of a `Schemaless` column (`tests/field_types.rs`).
 - **One crate, by decision.** A split into `filters`, `select` and a facade was built and reverted: `select` needs the
   filters' `Error`, `AdvancedFilter` and `QueryDefinition`, so it could not be used alone, and the split exposed internals.
   The date engine is the separate `php-dates` crate.

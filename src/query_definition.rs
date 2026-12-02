@@ -110,6 +110,13 @@ impl<M: 'static> Field<M> {
         self
     }
 
+    /// The internal column exactly as given, with no table added (`data->department`, a JSON path).
+    #[cfg(feature = "schemaless")]
+    pub(crate) fn with_internal(mut self, internal: String) -> Self {
+        self.internal = Some(internal);
+        self
+    }
+
     /// `'filter' => new DateFilter`.
     pub fn filter(mut self, filter: AdvancedFilter) -> Self {
         self.filter = FieldFilter::Advanced(filter);

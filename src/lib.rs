@@ -6,6 +6,7 @@ mod config;
 pub mod date_formats;
 mod distinct;
 mod error;
+mod field_type;
 mod filters;
 mod query_definition;
 mod remote_select;
@@ -19,6 +20,9 @@ pub use config::{
 };
 pub use distinct::{DistinctCursorPage, DistinctValues};
 pub use error::{Error, Result};
+pub use field_type::FieldType;
+#[cfg(feature = "schemaless")]
+pub use field_type::{JsonColumn, JsonFields};
 pub use filters::{AdvancedFilter, DateSpec};
 /// The model casts, with the feature `casts`: [`laravel-casts`](https://crates.io/crates/laravel-casts).
 ///
