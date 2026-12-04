@@ -1,6 +1,6 @@
 [package]
 name = "reynotech-laravel-query-builder-custom"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.99"
 license = "MIT"
@@ -32,10 +32,10 @@ schemaless = ["dep:laravel-schemaless-attributes", "laravel-schemaless-attribute
 
 [dependencies]
 # spatie-laravel-query-builder 0.1.0 requires exactly laravel-rust 0.1.0.
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database"] }
+laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database"] }
 # `ExprInternals::like_text`, the `like` that escapes on every driver, is not exported by `laravel`. It is the
 # exact version laravel-rust 0.1.0 itself requires, so it adds no crate to the tree.
-laravel_database = { package = "laravel-rust-database", version = "=0.1.0", default-features = false, features = ["database"] }
+laravel_database = { package = "laravel-rust-database", version = "0.2", default-features = false, features = ["database"] }
 spatie-laravel-query-builder = "0.1.0"
 spatie-laravel-package-tools = "0.1.2"
 serde = { version = "1", features = ["derive"] }
@@ -43,12 +43,12 @@ serde_json = { version = "1", features = ["preserve_order"] }
 thiserror = "2"
 base64 = "0.22"
 php-dates = "0.2.0"
-laravel-casts = { version = "0.1", optional = true }
-laravel-schemaless-attributes = { version = "0.2", optional = true }
+laravel-casts = { version = "0.2", optional = true }
+laravel-schemaless-attributes = { version = "0.3", optional = true }
 
 [dev-dependencies]
 # MySQL for the integration suite (needs a server), SQLite in memory for the tests that need none.
-laravel = { package = "laravel-rust", version = "=0.1.0", default-features = false, features = ["database-mysql", "database-sqlite"] }
+laravel = { package = "laravel-rust", version = "0.2", default-features = false, features = ["database-mysql", "database-sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 
 [[bench]]

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 - 2026-12-03
+
+### Breaking
+
+- Requires `laravel-rust` and `laravel-rust-database` 0.2 (they were exactly 0.1.0), `laravel-casts` 0.2 and `laravel-schemaless-attributes` 0.3 for the `casts` and `schemaless` features.
+- Fix: `Decimal::to_plain_string()`, which `laravel-rust` no longer has, is replaced by `Decimal::to_string()`.
+
 ## 0.2.0
 
 Hardening release. Several requests that answered 200 now answer 400, and the public API changes: see "Breaking" before

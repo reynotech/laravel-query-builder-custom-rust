@@ -42,7 +42,7 @@ impl Decode for Scalar {
         }
         if let Ok(decimal) = Decimal::decode(row, index) {
             // `to_string` writes a small one as `-1.000E-7`.
-            return Ok(Self(number(decimal.to_plain_string())));
+            return Ok(Self(number(decimal.to_string())));
         }
         if let Ok(flag) = bool::decode(row, index) {
             return Ok(Self(flag.into()));

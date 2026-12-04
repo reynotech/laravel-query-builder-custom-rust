@@ -18,7 +18,7 @@ and no `whereRaw`: column names are quoted by the query builder, values are boun
 ## Requirements
 
 - Rust 1.99 or later (edition 2024)
-- `laravel-rust` 0.1.0 and `spatie-laravel-query-builder` 0.1.0
+- `laravel-rust` 0.2 and `spatie-laravel-query-builder` 0.1.1 or later
 - Databases:
   - **MySQL** is the reference: the integration suite runs on it.
   - **SQLite**: the in-memory tests cover the filters, distinct values, remote select and error responses.
@@ -30,9 +30,9 @@ and no `whereRaw`: column names are quoted by the query builder, values are boun
 
 ```toml
 [dependencies]
-reynotech-laravel-query-builder-custom = "0.2"
-spatie-laravel-query-builder = "0.1.0"
-laravel = { package = "laravel-rust", version = "=0.1.0", features = ["database-mysql"] }
+reynotech-laravel-query-builder-custom = "0.3"
+spatie-laravel-query-builder = "0.1.1"
+laravel = { package = "laravel-rust", version = "0.2", features = ["database-mysql"] }
 ```
 
 The package does not pick a database driver. Your application chooses it on its own `laravel` dependency.
